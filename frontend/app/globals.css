@@ -90,8 +90,8 @@
   --popover: oklch(0.19 0.006 265);
   --popover-foreground: oklch(0.95 0 0);
 
-  /* 프라이머리 - 남색 계열 (HD현대 브랜드와 조화) */
-  --primary: oklch(0.55 0.2 260);
+  /* 프라이머리 - 오렌지 계열 (한화손해보험 브랜드와 조화) */
+  --primary: oklch(0.65 0.2 45);
   --primary-foreground: oklch(0.98 0 0);
 
   /* 세컨더리 - 차분한 그레이 */
@@ -102,8 +102,8 @@
   --muted: oklch(0.2 0.008 265);
   --muted-foreground: oklch(0.6 0.012 265);
 
-  /* Accent - 초록 계열 (HD현대 로고와 조화) */
-  --accent: oklch(0.6 0.18 150);
+  /* Accent - 따뜻한 오렌지/코랄 계열 (한화손해보험 로고와 조화) */
+  --accent: oklch(0.7 0.18 55);
   --accent-foreground: oklch(0.98 0 0);
 
   --destructive: oklch(0.65 0.25 25);
@@ -111,7 +111,7 @@
   /* 보더 - 미묘하지만 명확한 구분 */
   --border: oklch(0.25 0.01 265);
   --input: oklch(0.2 0.008 265);
-  --ring: oklch(0.55 0.2 260);
+  --ring: oklch(0.65 0.2 45);
 
   --chart-1: oklch(0.588 0.243 264.376);
   --chart-2: oklch(0.696 0.17 162.48);
@@ -122,12 +122,12 @@
   /* 사이드바 - 메인보다 더 어두운 톤으로 명확히 구분 */
   --sidebar: oklch(0.11 0.008 265);
   --sidebar-foreground: oklch(0.88 0 0);
-  --sidebar-primary: oklch(0.55 0.2 260);
+  --sidebar-primary: oklch(0.65 0.2 45);
   --sidebar-primary-foreground: oklch(0.98 0 0);
   --sidebar-accent: oklch(0.18 0.008 265);
   --sidebar-accent-foreground: oklch(0.95 0 0);
   --sidebar-border: oklch(0.18 0.01 265);
-  --sidebar-ring: oklch(0.55 0.2 260);
+  --sidebar-ring: oklch(0.65 0.2 45);
 }
 
 @layer base {
@@ -157,13 +157,13 @@
   color: transparent;
 }
 
-/* 글로우 효과 - 남색 계열로 조정 */
+/* 글로우 효과 - 한화 오렌지 계열로 조정 */
 .glow-border {
-  box-shadow: 0 0 24px rgba(59, 130, 246, 0.35), 0 0 12px rgba(37, 99, 235, 0.2);
+  box-shadow: 0 0 24px rgba(243, 115, 33, 0.35), 0 0 12px rgba(248, 155, 108, 0.2);
 }
 
 .glow-text {
-  text-shadow: 0 0 20px rgba(59, 130, 246, 0.5);
+  text-shadow: 0 0 20px rgba(243, 115, 33, 0.5);
 }
 
 /* 유리 효과 (Glassmorphism) - 더 미묘한 느낌 */
@@ -174,18 +174,18 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
-/* 예시 질문 카드 스타일 - 남색 계열로 조정 */
+/* 예시 질문 카드 스타일 - 한화 오렌지 계열로 조정 */
 .suggestion-card {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.08) 0%, rgba(37, 99, 235, 0.05) 100%);
-  border: 1px solid rgba(59, 130, 246, 0.15);
+  background: linear-gradient(135deg, rgba(243, 115, 33, 0.08) 0%, rgba(248, 155, 108, 0.05) 100%);
+  border: 1px solid rgba(243, 115, 33, 0.15);
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .suggestion-card:hover {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.15) 0%, rgba(37, 99, 235, 0.1) 100%);
-  border-color: rgba(59, 130, 246, 0.3);
+  background: linear-gradient(135deg, rgba(243, 115, 33, 0.15) 0%, rgba(248, 155, 108, 0.1) 100%);
+  border-color: rgba(243, 115, 33, 0.3);
   transform: translateY(-2px);
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.3), 0 0 20px rgba(59, 130, 246, 0.2);
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.3), 0 0 20px rgba(243, 115, 33, 0.2);
 }
 
 /* 부드러운 전환 효과 */
@@ -214,12 +214,12 @@
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb {
-  background: rgba(59, 130, 246, 0.5);
+  background: rgba(243, 115, 33, 0.5);
   border-radius: 4px;
 }
 
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-  background: rgba(59, 130, 246, 0.7);
+  background: rgba(243, 115, 33, 0.7);
 }
 
 /* 메시지 애니메이션 */
@@ -282,7 +282,7 @@
 }
 
 .ai-avatar {
-  background: linear-gradient(135deg, #2563eb 0%, #02e400 20%, #1e40af 40%, #00ad1d 60%, #1d4ed8 80%, #2563eb 100%);
+  background: linear-gradient(135deg, #f37321 0%, #fbb584 20%, #f89b6c 40%, #f37321 60%, #fbb584 80%, #f37321 100%);
   background-size: 200% 200%;
   animation: shimmer 3s linear infinite;
 }

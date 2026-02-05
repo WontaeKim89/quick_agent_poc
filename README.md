@@ -1,16 +1,16 @@
-# HD현대 법무 지원 Agent
+# 한화손해보험 화법 생성 Agent
 
-Azure OpenAI와 LangGraph 기반의 HD현대 법무 지원 AI Agent 시스템
+Azure OpenAI와 LangGraph 기반의 한화손해보험 보험 판매 화법 생성 AI Agent 시스템
 
 ## 📋 프로젝트 개요
 
-HD현대의 법무팀을 위한 AI 기반 지원 시스템입니다. 계약서 검토, 법률 자문, 내부 규정 확인 등 법무 업무를 효율적으로 처리할 수 있도록 설계되었습니다.
+한화손해보험의 보험 설계사를 위한 AI 기반 화법 생성 시스템입니다. 보험 상품 설명, 고객 맞춤 판매 화법, 상담 시나리오 생성 등 보험 판매 업무를 효율적으로 지원할 수 있도록 설계되었습니다.
 
 ### 🎯 주요 목적
-- **계약서 자동 검토**: 위험 조항 식별 및 수정 제안
-- **법률 규정 준수 확인**: 내부 결재 규정 및 법무 가이드라인 검증
-- **지식 기반 챗봇**: 법무 관련 질의응답 및 문서 검색
-- **업무 효율화**: 반복적인 법무 검토 작업 자동화
+- **맞춤형 화법 생성**: 고객 상황에 맞는 보험 판매 화법 자동 생성
+- **상품 설명 최적화**: 보험 상품별 핵심 설명 포인트 제공
+- **지식 기반 챗봇**: 보험 상품 관련 질의응답 및 자료 검색
+- **업무 효율화**: 반복적인 화법 작성 작업 자동화
 
 ## 🏗️ 시스템 아키텍처
 
@@ -81,7 +81,7 @@ hanhwa-general-insurance-agent/
 - **CORS 지원**: 크로스 오리진 요청 처리
 
 ### 🎨 사용자 인터페이스
-- **HD현대 브랜딩**: 기업 디자인 가이드라인 적용
+- **한화손해보험 브랜딩**: 기업 디자인 가이드라인 적용
 - **반응형 디자인**: 다양한 디바이스 지원
 - **직관적인 채팅 인터페이스**: 사용자 친화적인 UI/UX
 - **예시 질문 제공**: 법무 관련 샘플 질의로 사용 편의성 증대
@@ -224,7 +224,7 @@ curl http://localhost:8000/health
 
 # Frontend 접속 테스트
 # 브라우저에서 http://localhost:3000 접속
-# HD현대 로고와 "법무시스템"이 보이면 성공
+# 한화손해보험 로고와 "화법 생성 시스템"이 보이면 성공
 ```
 
 ## 📚 API 문서
@@ -561,72 +561,7 @@ async def test_generate_response_node():
 
 ## 🚀 배포 가이드
 
-### ☁️ Azure Container Apps 배포
-
-#### 1. 사전 준비
-```bash
-# Azure CLI 로그인
-az login
-
-# 리소스 그룹 생성
-az group create --name hd-legal-ai-rg --location koreacentral
-
-# Container Registry 생성
-az acr create --resource-group hd-legal-ai-rg --name hdlegalaiacr --sku Basic
-```
-
-#### 2. Docker 이미지 빌드 및 푸시
-```dockerfile
-# Dockerfile (향후 생성 예정)
-FROM python:3.13-slim
-
-WORKDIR /app
-COPY pyproject.toml .
-RUN pip install uv && uv sync --frozen
-
-COPY . .
-EXPOSE 8000
-
-CMD ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
-```
-
-```bash
-# 이미지 빌드
-docker build -t hdlegalaiacr.azurecr.io/hd-legal-ai:latest .
-
-# ACR 로그인 및 푸시
-az acr login --name hdlegalaiacr
-docker push hdlegalaiacr.azurecr.io/hd-legal-ai:latest
-```
-
-#### 3. Key Vault 설정
-```bash
-# Key Vault 생성
-az keyvault create --name hd-legal-ai-kv --resource-group hd-legal-ai-rg
-
-# 시크릿 설정
-az keyvault secret set --vault-name hd-legal-ai-kv --name "agent-azure-openai-api-key" --value "your-api-key"
-az keyvault secret set --vault-name hd-legal-ai-kv --name "agent-azure-openai-endpoint" --value "your-endpoint"
-```
-
-#### 4. Container App 생성
-```bash
-# Container App 생성
-az containerapp create \
-  --resource-group hd-legal-ai-rg \
-  --name hd-legal-ai-app \
-  --image hdlegalaiacr.azurecr.io/hd-legal-ai:latest \
-  --target-port 8000 \
-  --ingress external \
-  --environment hd-legal-ai-env
-
-# Key Vault 연동
-az containerapp secret show \
-  --resource-group hd-legal-ai-rg \
-  --name hd-legal-ai-app \
-  --secret-name agent-azure-openai-api-key \
-  --key-vault-secret-id <secret-id>
-```
+> **참고**: Azure 인프라 구성은 아직 확정되지 않았으며, 추후 결정 시 업데이트 예정입니다.
 
 ## 🔧 트러블슈팅
 
@@ -740,4 +675,4 @@ chore: 빌드/프로세스 수정
 
 ---
 
-📞 **문의**: HD현대 법무팀 또는 개발팀에 문의해주세요.
+📞 **문의**: 한화손해보험 개발팀에 문의해주세요.
