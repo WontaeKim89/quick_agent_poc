@@ -125,12 +125,12 @@ export async function POST(req: Request) {
 
     // chat_id와 최신 메시지만 전송
     console.log('[ROUTE] 4. 백엔드 호출 시작:', {
-      url: 'http://localhost:8000/agent/chat',
+      url: 'http://localhost:17372/agent/chat',
       chat_id: chatId,
       user_query: content.substring(0, 50)
     });
 
-    const backendResponse = await fetch('http://localhost:8000/agent/chat', {
+    const backendResponse = await fetch('http://localhost:17372/agent/chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

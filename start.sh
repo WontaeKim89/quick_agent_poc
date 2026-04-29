@@ -71,41 +71,41 @@ trap cleanup SIGINT SIGTERM
 # 로그 디렉토리 생성
 mkdir -p logs
 
-# 1. Agent API 서버 시작 (uvicorn - port 8000)
+# 1. Agent API 서버 시작 (uvicorn - port 17372)
 echo -e "${BLUE}[1/3] Agent API 서버 시작 중...${NC}"
-echo -e "${YELLOW}      포트: 8000${NC}"
+echo -e "${YELLOW}      포트: 17372${NC}"
 echo -e "${YELLOW}      로그: $AGENT_LOG${NC}"
 
 # 가상환경 활성화 및 uvicorn 실행
 source .venv/bin/activate
 # FORCE_COLORS 환경변수 설정하여 파일 리다이렉트 시에도 컬러 유지
-FORCE_COLORS=true ENVIRONMENT=local uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload > "$AGENT_LOG" 2>&1 &
+FORCE_COLORS=true ENVIRONMENT=local uvicorn api.main:app --host 0.0.0.0 --port 17372 --reload > "$AGENT_LOG" 2>&1 &
 AGENT_PID_NUM=$!
 echo $AGENT_PID_NUM > "$AGENT_PID"
 
 echo -e "${GREEN}✓ Agent API 서버 시작됨 (PID: $AGENT_PID_NUM)${NC}"
 sleep 2
 
-# 2. Service Backend 서버 시작 (uvicorn - port 8001)
+# 2. Service Backend 서버 시작 (uvicorn - port 17373)
 echo -e "${BLUE}[2/3] Service Backend 서버 시작 중...${NC}"
-echo -e "${YELLOW}      포트: 8001${NC}"
+echo -e "${YELLOW}      포트: 17373${NC}"
 echo -e "${YELLOW}      로그: $SERVICE_LOG${NC}"
 
 # 가상환경은 이미 활성화되어 있음
-FORCE_COLORS=true ENVIRONMENT=local uvicorn backend.main:app --host 0.0.0.0 --port 8001 --reload > "$SERVICE_LOG" 2>&1 &
+FORCE_COLORS=true ENVIRONMENT=local uvicorn backend.main:app --host 0.0.0.0 --port 17373 --reload > "$SERVICE_LOG" 2>&1 &
 SERVICE_PID_NUM=$!
 echo $SERVICE_PID_NUM > "$SERVICE_PID"
 
 echo -e "${GREEN}✓ Service Backend 서버 시작됨 (PID: $SERVICE_PID_NUM)${NC}"
 sleep 2
 
-# 3. Frontend 서버 시작 (Next.js - port 3000)
+# 3. Frontend 서버 시작 (Next.js - port 17371)
 echo -e "${BLUE}[3/3] Frontend 서버 시작 중...${NC}"
-echo -e "${YELLOW}      포트: 3000${NC}"
+echo -e "${YELLOW}      포트: 17371${NC}"
 echo -e "${YELLOW}      로그: $FRONTEND_LOG${NC}"
 
 cd frontend
-npm run dev > "../$FRONTEND_LOG" 2>&1 &
+npm run dev -- --port 17371 > "../$FRONTEND_LOG" 2>&1 &
 FRONTEND_PID_NUM=$!
 cd ..
 echo $FRONTEND_PID_NUM > "$FRONTEND_PID"
@@ -115,14 +115,14 @@ echo -e "${GREEN}✓ Frontend 서버 시작됨 (PID: $FRONTEND_PID_NUM)${NC}"
 echo -e "\n${GREEN}========================================${NC}"
 echo -e "${GREEN}  서버가 성공적으로 시작되었습니다!${NC}"
 echo -e "${GREEN}========================================${NC}"
-echo -e "${BLUE}Frontend:        ${NC}http://localhost:3000"
-echo -e "${BLUE}Agent API:       ${NC}http://localhost:8000"
-echo -e "${BLUE}Service Backend: ${NC}http://localhost:8001"
-echo -e "${BLUE}Agent API Docs:  ${NC}http://localhost:8000/docs"
-echo -e "${BLUE}Service Docs:    ${NC}http://localhost:8001/docs"
+echo -e "${BLUE}Frontend:        ${NC}http://localhost:17371"
+echo -e "${BLUE}Agent API:       ${NC}http://localhost:17372"
+echo -e "${BLUE}Service Backend: ${NC}http://localhost:17373"
+echo -e "${BLUE}Agent API Docs:  ${NC}http://localhost:17372/docs"
+echo -e "${BLUE}Service Docs:    ${NC}http://localhost:17373/docs"
 
 # 브라우저 열기 시도 (macOS, Linux 우선 처리)
-OPEN_URL="http://localhost:3000"
+OPEN_URL="http://localhost:17371"
 if command -v open >/dev/null 2>&1; then
     open "$OPEN_URL"
 elif command -v xdg-open >/dev/null 2>&1; then

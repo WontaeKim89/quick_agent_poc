@@ -59,3 +59,6 @@ class AgentState(BaseModel):
 
     # 스텝별 상태 messages
     step_messages: List[str] = []
+
+    # compass node — 응답 생성 후 제안할 꼬리질문
+    followup_questions: List[str] = Field(default_factory=list)

@@ -195,7 +195,7 @@ source .venv/bin/activate  # Linux/Mac
 # 또는 .venv\Scripts\activate  # Windows
 
 # FastAPI 서버 실행
-uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
+uvicorn api.main:app --host 0.0.0.0 --port 17372 --reload
 ```
 
 **Frontend 실행** (별도 터미널에서)
@@ -209,21 +209,21 @@ npm run dev
 
 | 서비스 | URL | 설명 |
 |--------|-----|------|
-| **Frontend** | http://localhost:3000 | 메인 어플리케이션 |
-| **Backend API** | http://localhost:8000 | API 서버 |
-| **API 문서** | http://localhost:8000/docs | Swagger UI |
-| **헬스체크** | http://localhost:8000/health | 서버 상태 확인 |
-| **OpenAPI 스펙** | http://localhost:8000/openapi.json | API 명세 |
+| **Frontend** | http://localhost:17371 | 메인 어플리케이션 |
+| **Backend API** | http://localhost:17372 | API 서버 |
+| **API 문서** | http://localhost:17372/docs | Swagger UI |
+| **헬스체크** | http://localhost:17372/health | 서버 상태 확인 |
+| **OpenAPI 스펙** | http://localhost:17372/openapi.json | API 명세 |
 
 ### 🔍 6. 실행 확인
 
 ```bash
 # Backend 상태 확인
-curl http://localhost:8000/health
+curl http://localhost:17372/health
 # 응답: {"status": "healthy"}
 
 # Frontend 접속 테스트
-# 브라우저에서 http://localhost:3000 접속
+# 브라우저에서 http://localhost:17371 접속
 # HD현대 로고와 "법무시스템"이 보이면 성공
 ```
 
@@ -405,7 +405,7 @@ agent-application-insights-connection-string=InstrumentationKey=your-key
 # 로그는 터미널에 직접 표시됨
 
 # 개발 환경에서 디버그 모드 활성화
-APP_ENV=local uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload --log-level debug
+APP_ENV=local uvicorn api.main:app --host 0.0.0.0 --port 17372 --reload --log-level debug
 ```
 
 #### 브라우저 개발자 도구
@@ -644,18 +644,18 @@ python --version  # 3.13+ 필요
 cat .env | grep -E "(agent-azure-openai|APP_ENV)"
 
 # 4. 포트 충돌 확인
-lsof -i :8000  # Linux/Mac
-netstat -ano | findstr :8000  # Windows
+lsof -i :17372  # Linux/Mac
+netstat -ano | findstr :17372  # Windows
 ```
 
 #### Frontend 연결 실패
 ```bash
 # 1. Backend 상태 확인
-curl http://localhost:8000/health
+curl http://localhost:17372/health
 
 # 2. CORS 설정 확인
 # api/main.py의 allow_origins 확인
-# http://localhost:3000이 허용되어 있는지 확인
+# http://localhost:17371이 허용되어 있는지 확인
 
 # 3. Frontend API URL 확인
 # frontend/app/api/chat/route.ts의 백엔드 URL 확인
@@ -677,7 +677,7 @@ curl -X POST "$agent-azure-openai-endpoint/openai/deployments/$agent-azure-opena
 #### SSE 스트리밍 문제
 ```bash
 # 1. curl로 스트리밍 테스트
-curl -X POST http://localhost:8000/agent/chat \
+curl -X POST http://localhost:17372/agent/chat \
   -H "Content-Type: application/json" \
   -d '{"messages":[{"role":"user","content":"test"}],"chat_id":"test","user_no":"test","room_id":"test"}' \
   -N

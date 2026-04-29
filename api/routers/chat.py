@@ -111,21 +111,24 @@ async def chat(request: QueryRequest, background_tasks: BackgroundTasks):
                         step_messages = state.get("step_messages", [])
                         final_response = state.get("final_response")
                         final_response_metadata = state.get("final_response_metadata", {})
+                        followup_questions = state.get("followup_questions", [])
                     else:
                         step_messages = state.step_messages
                         final_response = state.final_response
                         final_response_metadata = getattr(state, "final_response_metadata", {})
+                        followup_questions = getattr(state, "followup_questions", [])
 
                     if step_messages:
                         await sse_queue.put(
                             create_sse_message("status", step_messages[-1])
                         )
                     if final_response:
-                        # 메타데이터와 함께 완료 메시지 전송
+                        # 메타데이터 + 꼬리질문(있는 경우)과 함께 완료 메시지 전송
                         await sse_queue.put(
                             create_sse_message("complete", {
                                 "message": final_response,
-                                "metadata": final_response_metadata
+                                "metadata": final_response_metadata,
+                                "followup_questions": followup_questions,
                             })
                         )
                         response_data["content"] = final_response

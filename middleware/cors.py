@@ -4,8 +4,8 @@ def add_cors_middleware(app):
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
+            "http://localhost:17371",
+            "http://127.0.0.1:17371",
         ],
         allow_credentials=True,
         allow_methods=["*"],

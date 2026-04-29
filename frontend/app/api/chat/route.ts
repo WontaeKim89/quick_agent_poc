@@ -108,7 +108,7 @@ export async function POST(req: Request) {
     console.log('[ROUTE] 3. 정규화 후 normalizedMessages:', normalizedMessages);
     console.log('[ROUTE] 4. 백엔드로 전송할 데이터:', JSON.stringify({ messages: normalizedMessages }, null, 2));
 
-    const backendResponse = await fetch('http://localhost:8000/agent/chat', {
+    const backendResponse = await fetch('http://localhost:17372/agent/chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
