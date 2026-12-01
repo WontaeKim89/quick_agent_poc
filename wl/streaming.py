@@ -84,6 +84,10 @@ async def run_events(
     open_msgs: dict[str, str] = {}  # langchain run_id -> AG-UI message id (streaming now)
     streamed: dict[str, str] = {}  # AI message id -> text the client already has
     with tracer.start_as_current_span("agent.run", attributes={"thread_id": thread, "run_id": run}):
+        # First event carries the trace id: one number to quote when reporting a problem.
+        yield ag.RunStartedEvent(
+            thread_id=thread, run_id=run, metadata={"trace_id": current_trace_id()}
+        )
         try:
             async for ev in agent.graph.astream_events(graph_input, config, version="v2"):
                 kind, meta = ev["event"], ev.get("metadata", {})

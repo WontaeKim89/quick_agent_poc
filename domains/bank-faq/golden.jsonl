@@ -1,0 +1,4 @@
+{"question": "12개월 정기예금 금리 알려줘", "expect_tools": ["deposit_rate"], "expect_contains": ["3.35"]}
+{"question": "오늘 달러 환율은?", "expect_tools": ["fx_rate"], "expect_contains": ["1,388.5"]}
+{"question": "강남 영업점 몇 시까지 해?", "expect_tools": ["branch_hours"], "judge": "평일 영업 종료 시각을 16시(오후 4시)로 안내한다"}
+{"question": "엔화 환율 알려줘", "expect_tools": ["fx_rate"], "expect_contains": ["9.21"]}

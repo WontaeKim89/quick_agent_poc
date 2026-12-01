@@ -202,6 +202,19 @@ wheels = [
 ]
 
 [[package]]
+name = "azure-core-tracing-opentelemetry"
+version = "1.0.0b13"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "azure-core" },
+    { name = "opentelemetry-api" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/ce/ab/a937e4af8afec9d437d55252f2a3a4419fc3fc7d5e5d54022622bd11b2b6/azure_core_tracing_opentelemetry-1.0.0b13.tar.gz", hash = "sha256:6cb2f8dfd5dee6c11843db0205fc92e2434e1a272c169c953afe92483aafc7eb", size = 25832, upload-time = "2026-05-01T00:59:57.941Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/43/01/8898c2506cae6a57c1b76d930d2af94764a65354bc863feb2684235851ce/azure_core_tracing_opentelemetry-1.0.0b13-py3-none-any.whl", hash = "sha256:4dacd3a9f117f11f98e89305e161c951b8df85b984f3b56130614de9cd9887f9", size = 12112, upload-time = "2026-05-01T00:59:59.149Z" },
+]
+
+[[package]]
 name = "azure-functions"
 version = "2.4.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3171,6 +3184,7 @@ dependencies = [
 
 [package.optional-dependencies]
 indexer = [
+    { name = "azure-core-tracing-opentelemetry" },
     { name = "azure-functions" },
     { name = "azure-functions-durable" },
     { name = "azure-storage-blob" },
@@ -3191,6 +3205,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "ag-ui-protocol", specifier = ">=1.0" },
+    { name = "azure-core-tracing-opentelemetry", marker = "extra == 'indexer'", specifier = ">=1.0b11" },
     { name = "azure-functions", marker = "extra == 'indexer'", specifier = ">=1.21" },
     { name = "azure-functions-durable", marker = "extra == 'indexer'", specifier = ">=1.2" },
     { name = "azure-identity", specifier = ">=1.19" },

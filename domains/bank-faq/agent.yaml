@@ -1,0 +1,30 @@
+# Second, deliberately tiny domain: proves the core runs a non-insurance agent from yaml only.
+# 2 local tools + 1 tool served by an MCP server, no document index.
+app:
+  name: 은행 FAQ 도우미
+  description: 예금 금리, 환율, 영업점 운영 시간을 안내한다.
+
+loop:
+  pattern: react
+
+tools:
+  modules: [tools]
+  k: 3
+  mcp:
+    branches:
+      transport: streamable_http
+      url: ${BANK_MCP_URL:-http://127.0.0.1:8765/mcp/}
+
+guardrails:
+  banned_output: ["원금\\s*보장", "확정\\s*수익"]
+  messages:
+    input_blocked: 예금, 환율, 영업점 관련 질문을 도와드릴 수 있어요.
+
+ui:
+  brand: 은행 FAQ
+  greeting: 예금 금리, 환율, 영업점 운영 시간을 바로 확인해 드려요.
+  theme: {accent: "#1B64DA", accent_ink: "#FFFFFF", radius: 10}
+  suggestions:
+    - 12개월 정기예금 금리 알려줘
+    - 오늘 달러 환율은?
+    - 강남 영업점 몇 시까지 해?

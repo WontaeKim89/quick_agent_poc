@@ -34,7 +34,8 @@ dependencies = [
 [project.optional-dependencies]
 # wt-e5 embedding server only; the agent itself never imports torch.
 serving = ["sentence-transformers>=3.0", "peft>=0.13", "torch>=2.5"]
-indexer = ["azure-functions>=1.21", "azure-functions-durable>=1.2", "azure-storage-blob>=12.20"]
+indexer = ["azure-functions>=1.21", "azure-functions-durable>=1.2", "azure-storage-blob>=12.20",
+           "azure-core-tracing-opentelemetry>=1.0b11"]
 
 [dependency-groups]
 dev = ["pytest>=8", "pytest-asyncio>=0.24", "black>=24"]

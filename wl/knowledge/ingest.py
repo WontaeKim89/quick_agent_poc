@@ -81,14 +81,16 @@ async def index(chunks: list[dict], vectors: list[list[float]], store) -> int:
     return await store.upsert(chunks, vectors)
 
 
-async def ingest_folder(folder: str, settings, metadata: dict | None = None, limit: int = 0) -> int:
+async def ingest_folder(
+    folder: str, settings, metadata: dict | None = None, limit: int = 0, source: str | None = None
+) -> int:
     from wl.embedding import build_embedder
     from wl.knowledge.stores import build_store
     from wl.obs.log import get_logger
 
     log = get_logger(__name__)
     embedder = build_embedder(settings.embedding)
-    kcfg = settings.knowledge
+    kcfg = next(k for k in settings.knowledge["sources"] if not source or k["name"] == source)
     store = build_store(kcfg, embedder)
     files = sorted(Path(folder).glob("*.pdf"))[: limit or None]
     total = 0
@@ -114,7 +116,11 @@ if __name__ == "__main__":
     ap.add_argument("--agent", default=None)
     ap.add_argument("--meta", default="{}", help="extra metadata per chunk, JSON")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--source", default=None, help="knowledge.sources[].name (default: first)")
     a = ap.parse_args()
     s = load_config(agent=a.agent)
     setup_logging({"level": "INFO", "format": "console"}, s.env, "ingest")
-    print(asyncio.run(ingest_folder(a.folder, s, json.loads(a.meta), a.limit)), "chunks indexed")
+    print(
+        asyncio.run(ingest_folder(a.folder, s, json.loads(a.meta), a.limit, a.source)),
+        "chunks indexed",
+    )
