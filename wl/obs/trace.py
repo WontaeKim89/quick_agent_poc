@@ -69,7 +69,9 @@ def instrument_db() -> None:
     from opentelemetry.instrumentation.psycopg import PsycopgInstrumentor
 
     if not PsycopgInstrumentor().is_instrumented_by_opentelemetry:
-        PsycopgInstrumentor().instrument(enable_commenter=True)
+        off = ("db_driver", "dbapi_threadsafety", "dbapi_level", "libpq_version", "driver_paramstyle")
+        PsycopgInstrumentor().instrument(enable_commenter=True,
+                                         commenter_options={k: False for k in off})
 
 
 def setup_tracing(cfg: dict, service: str, env: str) -> None:
