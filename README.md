@@ -23,10 +23,14 @@ uv run python -m wl.knowledge.ingest data/docs/insurance --agent domains/insuran
 APP_ENV=dev AGENT=domains/insurance-example uv run uvicorn wl.api:app --port 8000
 
 # 4) 채팅 UI
-cd ui && npm install && npm run dev     # http://localhost:5173
+cd ui && npm install && npm run dev     # http://localhost:5173 (AGENT_API=http://127.0.0.1:8000 로 프록시)
 
-# 다른 도메인으로 바꾸기: AGENT 만 바꾼다
+# 다른 도메인으로 바꾸기: AGENT 만 바꾼다 (bank-faq 는 예제 MCP 서버를 먼저 띄운다)
+uv run python domains/bank-faq/mcp_server.py &
 AGENT=domains/bank-faq uv run uvicorn wl.api:app --port 8000
+
+# 컨테이너: API 가 빌드된 UI 를 같은 주소로 서빙한다
+docker build -t wl-agent . && docker run -p 8000:8000 -e AGENT=domains/bank-faq wl-agent
 ```
 
 테스트: `uv run pytest` (LLM 호출 없음. 가짜 모델 · 가짜 서버로 돈다)
@@ -432,9 +436,9 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 
 | 구현해 둘 것 | 이럴 때 쓴다 | 기술 | 이 레포 |
 |---|---|---|---|
-| 테마 토큰 (기본) | 고객사 CI 에 맞춰야 할 때 | 로고 · 색 · 서체 · 인사말을 설정 파일로 | 진행 중 |
-| 이벤트 렌더러 | 항상 쓴다. AG-UI 이벤트를 그대로 그린다 | 토큰, 단계 표시, tool 진행, 승인 카드 | 진행 중 |
-| 근거 패널 · 피드백 | 답의 출처를 보여 주고 평가를 받을 때 | 출처 목록, 좋는다 · 싫는다 → 평가 데이터 | 진행 중 |
+| 테마 토큰 (기본) | 고객사 CI 에 맞춰야 할 때 | 로고 · 색 · 서체 · 인사말을 설정 파일로 | 구현 · ui/ + agent.yaml ui.theme |
+| 이벤트 렌더러 | 항상 쓴다. AG-UI 이벤트를 그대로 그린다 | 토큰, 단계 표시, tool 진행, 승인 카드 | 구현 · ui/ |
+| 근거 패널 · 피드백 | 답의 출처를 보여 주고 평가를 받을 때 | 출처 목록, 좋는다 · 싫는다 → 평가 데이터 | 구현 · ui/ + /agent/feedback |
 
 
 ### 신뢰 · 안전
@@ -577,10 +581,10 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 
 | 구현해 둘 것 | 이럴 때 쓴다 | 기술 | 이 레포 |
 |---|---|---|---|
-| 골든셋 러너 (기본) | 항상 쓴다. 정답이 있는 질문 묶음으로 채점한다 | jsonl + pytest | 진행 중 |
-| 판정 모델 채점 | 정답 문장이 하나로 정해지지 않는 답변 | 판정 모델은 설정에서 지정 | 진행 중 |
+| 골든셋 러너 (기본) | 항상 쓴다. 정답이 있는 질문 묶음으로 채점한다 | jsonl + pytest | 구현 · wl/eval.py |
+| 판정 모델 채점 | 정답 문장이 하나로 정해지지 않는 답변 | 판정 모델은 설정에서 지정 | 구현 · llm.roles.judge |
 | RAG 지표 | 검색이 문제인지 답변 생성이 문제인지 나눠 볼 때 | Ragas: faithfulness, context recall | 추가 방법만 |
-| 경로 평가 | tool 을 올바른 순서로 불렀는지 볼 때 | 기대 tool 호출 순서와 비교 | 진행 중 |
+| 경로 평가 | tool 을 올바른 순서로 불렀는지 볼 때 | 기대 tool 호출 순서와 비교 | 구현 · expect_tools |
 | CI 회귀 게이트 | 점수가 기준 아래로 떨어지면 병합을 막을 때 | GitHub Actions 에서 골든셋 실행 | 추가 방법만 |
 
 
@@ -661,7 +665,7 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 | Streaming | 구현 | AG-UI · SSE · 취소 · 재연결 · heartbeat |
 | API 서버 · 인증 | 부분 | API 키 인증. Entra ID JWT 는 추가 방법만 |
 | 사람 승인 (HITL) | 구현 | 위험 tool 승인 · 수정 · 거절 |
-| 채팅 UI | 진행 중 |  |
+| 채팅 UI | 구현 | AG-UI 렌더러(토큰·단계·tool·계획·출처·서브에이전트·승인 카드), 테마 토큰, 라이트·다크·모바일, 재연결 |
 | 가드레일 | 구현 | 인젝션 정규식 · Decision 주제 라벨 · 금지 표현 |
 | 개인정보 마스킹 | 구현 | 정규식 + Luhn, 되돌릴 수 있는 치환 · redact |
 | 권한 · 감사 로그 | 부분 | 역할별 tool · 감사 로그 이벤트. 문서 ACL 필터는 추가 방법만 |
@@ -669,10 +673,10 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 | Trace 전파 | 구현 | 공용 클라이언트 + 누락 검사 테스트. DB · MCP stdio 는 미적용 |
 | Tracing · 메트릭 | 부분 | OTel span (node · llm · tool) + run.finish 메트릭 로그. 대시보드는 없음 |
 | 에러 알림 | 구현 | Slack 웹훅 · Telegram · 콘솔, 중복 억제, 레벨별 |
-| 평가 | 진행 중 |  |
+| 평가 | 구현 | golden.jsonl 러너(포함 문자열·tool 경로·출처·interrupt·판정 모델) + 종료 코드 게이트. Ragas 는 추가 방법만 |
 | 설정 조립 | 구현 | base ← env ← agent.yaml ← 환경 변수 |
 | 캐시 · 속도 제한 · 큐 | 미구현 | 3차. 필요가 확인된 뒤에 붙인다 |
-| 배포 | 진행 중 |  |
+| 배포 | 진행 중 | Dockerfile(API+UI, 임베딩) 준비. Terraform 프로비저닝은 az 로그인 대기 |
 
 ## Migration from the previous skeleton
 

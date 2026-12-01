@@ -5,6 +5,7 @@ import { Markdown } from "./md";
 
 type Info = {
   name: string; description: string; pattern: string; env: string;
+  features?: { knowledge?: boolean; approval?: boolean; pii?: boolean };
   ui: { brand?: string; greeting?: string; suggestions?: string[]; theme?: { accent?: string; accent_ink?: string; radius?: number } };
 };
 
@@ -120,7 +121,7 @@ export default function App() {
               {busy && view.items[view.items.length - 1]?.kind === "user" && <Thinking steps={view.steps} />}
             </div>
           </div>
-          <Composer busy={busy} onSend={send} onStop={stop} disabled={!info || view.status === "interrupt"} interrupt={view.status === "interrupt"} />
+          <Composer busy={busy} onSend={send} onStop={stop} disabled={!info || view.status === "interrupt"} interrupt={view.status === "interrupt"} example={info?.ui.suggestions?.[0]} />
         </section>
 
         <aside className={`side ${panelOpen ? "open" : ""}`} aria-label="진행 상황과 근거">
@@ -171,9 +172,10 @@ function Welcome({ info, onPick }: { info: Info | null; onPick: (t: string) => v
         ))}
       </div>
       <ul className="caps">
-        <li><Icon name="doc" size={16} />답변마다 근거 문서와 페이지를 붙여요</li>
-        <li><Icon name="shield" size={16} />되돌릴 수 없는 처리는 승인 후 실행해요</li>
-        <li><Icon name="lock" size={16} />전화·카드·주민번호는 모델에 보내기 전에 가려요</li>
+        {info.features?.knowledge && <li><Icon name="doc" size={16} />답변마다 근거 문서와 페이지를 붙여요</li>}
+        {info.features?.approval && <li><Icon name="shield" size={16} />되돌릴 수 없는 처리는 승인 후 실행해요</li>}
+        <li><Icon name="tool" size={16} />필요한 도구를 골라 실행하고 과정을 오른쪽에 보여 줘요</li>
+        {info.features?.pii && <li><Icon name="lock" size={16} />전화·카드·주민번호는 모델에 보내기 전에 가려요</li>}
       </ul>
     </div>
   );
@@ -290,7 +292,7 @@ function ErrorCard({ text, traceId, onRetry }: { text: string; traceId?: string;
   );
 }
 
-function Composer({ busy, onSend, onStop, disabled, interrupt }: { busy: boolean; onSend: (t: string) => void; onStop: () => void; disabled: boolean; interrupt: boolean }) {
+function Composer({ busy, onSend, onStop, disabled, interrupt, example }: { busy: boolean; onSend: (t: string) => void; onStop: () => void; disabled: boolean; interrupt: boolean; example?: string }) {
   const [text, setText] = useState("");
   const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (ta.current) { ta.current.style.height = "auto"; ta.current.style.height = `${Math.min(ta.current.scrollHeight, 160)}px`; } }, [text]);
@@ -300,7 +302,7 @@ function Composer({ busy, onSend, onStop, disabled, interrupt }: { busy: boolean
       <div className="field">
         <label htmlFor="q" className="sr">질문</label>
         <textarea id="q" ref={ta} rows={1} value={text} disabled={disabled}
-          placeholder={interrupt ? "위 승인 요청에 먼저 답해 주세요" : "예: 가입 가능한 나이와 보험기간을 알려줘"}
+          placeholder={interrupt ? "위 승인 요청에 먼저 답해 주세요" : example ? `예: ${example}` : "질문을 입력해 주세요"}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
         {busy

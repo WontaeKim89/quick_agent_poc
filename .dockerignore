@@ -1,0 +1,8 @@
+.venv
+data
+**/node_modules
+ui/dist
+.env*
+.git
+tests
+infra/.terraform

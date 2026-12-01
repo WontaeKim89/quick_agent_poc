@@ -18,11 +18,12 @@ from ag_ui import core as ag
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from pydantic import BaseModel
 
 from wl.agent import build_agent
-from wl.config import Settings, load_config
+from wl.config import ROOT, Settings, load_config
 from wl.obs.alerts import AlertHub
 from wl.obs.log import clear_context, get_logger, setup_logging
 from wl.obs.trace import current_trace_id, setup_tracing
@@ -84,8 +85,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.exception_handler(Exception)
     async def on_error(request: Request, exc: Exception):
         log.error("api.unhandled", path=request.url.path, exc_info=exc)
+        tid = current_trace_id()
         return JSONResponse(
-            {"error": "internal_error", "trace_id": current_trace_id()}, status_code=500
+            {"error": "internal_error", "trace_id": tid},
+            status_code=500,
+            headers={"X-Trace-Id": tid or ""},
         )
 
     def auth(x_api_key: str = Header(default="")) -> None:
@@ -106,7 +110,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def run(request: Request):
         inp = ag.RunAgentInput.model_validate(await request.json())
         runs: RunHub = request.app.state.runs
-        runs.start(inp.run_id, run_events(request.app.state.agent, inp, user_of(request, inp)))
+        runs.start(
+            inp.run_id,
+            run_events(request.app.state.agent, inp, user_of(request, inp)),
+            inp.thread_id,
+        )
         return StreamingResponse(
             runs.subscribe(inp.run_id),
             media_type="text/event-stream",
@@ -144,13 +152,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         }
 
     @app.get("/agent/info")
-    async def info():
+    async def info(request: Request):
+        deps = request.app.state.agent.deps
         return {
             "name": s.app.get("name"),
             "description": s.app.get("description"),
             "ui": s.ui,
             "pattern": s.loop.get("pattern"),
             "env": s.env,
+            # lets the UI describe only what this domain actually does
+            "features": {
+                "knowledge": bool(s.knowledge.get("sources")),
+                "approval": any(deps.is_risky(n) for n in deps.tool_names()),
+                "pii": s.guardrails.get("pii") == "regex",
+            },
         }
 
     @app.post("/agent/feedback", dependencies=[Depends(auth)])
@@ -172,6 +187,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         @app.post("/agent/_debug/error")
         async def boom():
             raise RuntimeError("intentional error for alert pipeline check")
+
+    # Built chat UI (ui/dist) served from the same origin in containers: no CORS, one ingress.
+    if (dist := ROOT / "ui" / "dist").is_dir():
+        app.mount("/", StaticFiles(directory=dist, html=True), name="ui")
 
     FastAPIInstrumentor.instrument_app(app, excluded_urls="healthz,readyz")
     return app

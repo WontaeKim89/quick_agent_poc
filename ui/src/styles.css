@@ -173,7 +173,7 @@ button { cursor: pointer; }
 .sug span { flex: 1; font-weight: 500; }
 .sug .go { color: var(--dim); }
 .sug:hover { border-color: var(--accent-line); box-shadow: var(--e2); transform: translateY(-1px); }
-.caps { list-style: none; padding: 14px 0 0; margin: 8px 0 0; width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; border-top: 1px solid var(--rule); }
+.caps { list-style: none; padding: 14px 0 0; margin: 8px 0 0; width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; border-top: 1px solid var(--rule); }
 .caps li { display: flex; gap: 8px; align-items: flex-start; color: var(--muted); font-size: 12.5px; }
 .caps svg { color: var(--accent); flex: none; margin-top: 2px; }
 

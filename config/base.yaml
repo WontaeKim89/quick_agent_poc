@@ -14,9 +14,9 @@ llm:
   models:
     main:                 # Microsoft Foundry deployment (default)
       provider: foundry
-      endpoint: ${FOUNDRY_ENDPOINT:-}
-      deployment: ${FOUNDRY_DEPLOYMENT:-gpt-6-sol}
-      api_key: ${FOUNDRY_API_KEY:-}      # empty -> Managed Identity / az login
+      endpoint: ${AZURE_OPENAI_ENDPOINT:-}
+      deployment: ${AZURE_AI_DEPLOYMENT_CHAT:-gpt-6-sol}
+      api_key: ${AZURE_OPENAI_API_KEY:-}  # empty -> Managed Identity (AZURE_CLIENT_ID) / az login
     local:                # any OpenAI-compatible server (vLLM, LiteLLM)
       provider: openai_compat
       base_url: ${LOCAL_LLM_BASE_URL:-http://localhost:8081/v1}
@@ -53,7 +53,8 @@ tools:
   timeout: 30
 
 memory:
-  checkpointer: memory       # memory | postgres
+  checkpointer: ${CHECKPOINTER:-memory}   # memory | postgres
+  dsn: ${DATABASE_URL:-}
   max_context_tokens: 6000
   long_term: false
 

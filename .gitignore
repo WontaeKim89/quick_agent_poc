@@ -64,3 +64,4 @@ dist/
 *.tfvars
 !*.tfvars.example
 .pytest_cache/
+*.tsbuildinfo

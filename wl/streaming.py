@@ -253,7 +253,9 @@ class RunHub:
         self.runs: dict[str, RunBuffer] = {}
         self.heartbeat, self.grace, self.keep = heartbeat_sec, grace_sec, keep_sec
 
-    def start(self, run_id: str, events: AsyncIterator[ag.BaseEvent]) -> RunBuffer:
+    def start(
+        self, run_id: str, events: AsyncIterator[ag.BaseEvent], thread_id: str = ""
+    ) -> RunBuffer:
         self._gc()
         buf = self.runs[run_id] = RunBuffer(run_id)
 
@@ -263,7 +265,7 @@ class RunHub:
                     await self._push(buf, _encoder.encode(ev))
             except asyncio.CancelledError:
                 ev = ag.RunFinishedEvent(
-                    thread_id="",
+                    thread_id=thread_id,
                     run_id=run_id,
                     outcome=ag.RunFinishedCancelledOutcome(type="cancelled"),
                 )

@@ -78,7 +78,10 @@ def load_dotenv(path: Path = ROOT / ".env") -> None:
 def load_config(env: str | None = None, agent: str | Path | None = None) -> Settings:
     load_dotenv()
     env = env or os.getenv("APP_ENV", "dev")
-    agent = Path(agent or os.getenv("AGENT", "domains/insurance-example"))
+    agent = agent or os.getenv("AGENT")
+    if not agent:
+        raise RuntimeError("set AGENT=domains/<name> (which domain folder to run)")
+    agent = Path(agent)
     domain_dir = agent if agent.is_absolute() else ROOT / agent
     if domain_dir.is_file():
         domain_dir = domain_dir.parent
