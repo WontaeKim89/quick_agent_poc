@@ -62,9 +62,6 @@ async def run_events(
         "run_id": uuid.UUID(run) if _is_uuid(run) else None,
     }
     bind_context(thread_id=thread, run_id=run)
-    yield ag.RunStartedEvent(
-        thread_id=thread, run_id=run, metadata={"trace_id": current_trace_id()}
-    )
 
     if inp.resume:
         graph_input = Command(

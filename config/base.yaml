@@ -23,7 +23,7 @@ llm:
       model: ${LOCAL_LLM_MODEL:-qwen-local}
       api_key: ${LOCAL_LLM_API_KEY:-}
       extra_body: {chat_template_kwargs: {enable_thinking: false}}
-      params: {temperature: 0.2}
+      params: {temperature: 0.2, max_tokens: 1500, presence_penalty: 0.3}
   roles:
     default: ${LLM_DEFAULT:-main}
     planner: ${LLM_PLANNER:-main}
