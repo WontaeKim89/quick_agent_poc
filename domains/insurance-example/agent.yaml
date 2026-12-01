@@ -6,6 +6,7 @@ app:
 
 loop:
   pattern: ${LOOP_PATTERN:-react}
+  steps: [search_documents]     # used by pattern=workflow: fixed tool order, then one answer
 
 tools:
   modules: [tools]
@@ -24,10 +25,10 @@ knowledge:
 
 agents:   # used when loop.pattern is router or supervisor
   - name: documents
-    description: 약관·사업방법서 내용(보장, 가입 조건, 보험료 산출, 지급 사유) 질문
+    description: 상품 약관·사업방법서 내용 질문 (보장 범위, 가입 나이·보험기간 같은 가입 조건, 보험료 산출, 지급 사유)
     tools: [search_documents]
   - name: contract
-    description: 내 계약 조회, 보험나이 계산, 해지 같은 계약 업무 처리
+    description: 이미 가입한 내 계약의 조회·해지 처리, 생년월일로 내 보험나이 계산
     tools: [lookup_contract, insurance_age, cancel_contract]
 
 guardrails:

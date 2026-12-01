@@ -335,7 +335,7 @@ def synthesize_node(deps):
         resp = await deps.gateway.get_llm("default").ainvoke(
             [SystemMessage(deps.system_prompt()), HumanMessage(prompt)], config
         )
-        return {"messages": [AIMessage(content=resp.content)]}
+        return {"messages": [resp]}  # keep the streamed message id (no duplicate bubble)
 
     return synthesize
 
@@ -368,7 +368,7 @@ def build_router(deps):
                 ],
                 config,
             )
-            return {"messages": [AIMessage(content=resp.content)]}
+            return {"messages": [resp]}  # keep the streamed message id (no duplicate bubble)
         _, graph = subs[d.label]
         run_id = str(uuid.uuid4())
         await adispatch_custom_event(
@@ -511,11 +511,20 @@ def build_reflexion(deps):
         if state.get("draft"):
             msgs.append(HumanMessage(f"이전 답변의 문제: {state['draft']}\n고쳐서 다시 답한다."))
         sub = await react.ainvoke({**state, "messages": msgs}, _internal(config))
+        # Evidence for the critic = every tool result of this attempt (documents and API calls).
+        evidence = [
+            str(m.content) for m in sub["messages"][len(msgs) :] if isinstance(m, ToolMessage)
+        ]
         return {
             "draft": "",
             "sources": sub.get("sources") or [],
             "plan": [
-                {"title": "답변 초안", "status": "done", "result": str(sub["messages"][-1].content)}
+                {
+                    "title": "답변 초안",
+                    "status": "done",
+                    "result": str(sub["messages"][-1].content),
+                    "evidence": "\n\n".join(evidence),
+                }
             ],
         }
 
@@ -529,7 +538,7 @@ def build_reflexion(deps):
                         "critic",
                         question=last_human(state),
                         answer=answer,
-                        sources=_format_docs(state.get("sources") or [], 1) or "(없음)",
+                        sources=state["plan"][-1].get("evidence") or "(없음)",
                     )
                 )
             ],
