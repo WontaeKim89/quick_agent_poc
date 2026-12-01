@@ -1,0 +1,18 @@
+llm:
+  fallback: [local]
+
+memory:
+  checkpointer: ${CHECKPOINTER:-postgres}
+  dsn: ${POSTGRES_DSN:-}
+
+observability:
+  logging: {level: INFO, format: json, log_payload: true, mask_pii: true}
+  tracing: {exporter: ${OTEL_EXPORTER:-none}, endpoint: ${OTEL_ENDPOINT:-}}
+  alerts:
+    channels:
+      - {type: slack, webhook_url: "${SLACK_WEBHOOK_URL:-}", min_level: ERROR}
+      - {type: telegram, token: "${TELEGRAM_TOKEN:-}", chat_id: "${TELEGRAM_CHAT_ID:-}", min_level: ERROR}
+
+api:
+  auth: api_key
+  api_keys: ["${API_KEY:-}"]

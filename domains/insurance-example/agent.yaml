@@ -1,0 +1,48 @@
+# Example domain: insurance terms & product method documents (RAG) + a few account tools.
+# Everything domain-specific lives in this folder. The core (wl/) has no insurance logic.
+app:
+  name: 보험 약관 도우미
+  description: 보험 상품의 약관과 사업방법서를 근거로 보장 내용, 가입 조건, 보험료 산출 방법을 안내한다.
+
+loop:
+  pattern: ${LOOP_PATTERN:-react}
+
+tools:
+  modules: [tools]
+  k: 4
+
+knowledge:
+  sources:
+    - name: search_documents
+      description: 보험 약관·사업방법서에서 보장 내용, 가입 나이, 보험기간, 보험료 산출 방법, 지급 사유, 해지환급금 같은 규정을 찾는다.
+      store: ${KNOWLEDGE_STORE:-local}
+      index: insurance-docs
+      top_k: 5
+      min_score: 0.25
+      endpoint: ${AZURE_SEARCH_ENDPOINT:-}
+      api_key: ${AZURE_SEARCH_API_KEY:-}
+
+agents:   # used when loop.pattern is router or supervisor
+  - name: documents
+    description: 약관·사업방법서 내용(보장, 가입 조건, 보험료 산출, 지급 사유) 질문
+    tools: [search_documents]
+  - name: contract
+    description: 내 계약 조회, 보험나이 계산, 해지 같은 계약 업무 처리
+    tools: [lookup_contract, insurance_age, cancel_contract]
+
+guardrails:
+  banned_output:
+    - "무조건\\s*(보장|지급)"
+    - "100\\s*%\\s*(보장|지급|환급)"
+  messages:
+    input_blocked: 보험 상품과 계약에 관한 질문을 도와드릴 수 있어요.
+
+ui:
+  brand: 보험 약관 도우미
+  greeting: 약관과 사업방법서를 근거로 답해 드려요. 출처 조항과 페이지를 함께 보여 드립니다.
+  theme: {accent: "#E8590C", accent_ink: "#FFFFFF", radius: 14}
+  suggestions:
+    - 암 진단비는 어떤 경우에 지급되나요?
+    - 가입 가능한 나이와 보험기간을 알려줘
+    - 1990년 5월 3일생 보험나이 계산해줘
+    - 계약번호 P-1001 해지해줘

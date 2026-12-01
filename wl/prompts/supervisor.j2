@@ -1,0 +1,5 @@
+너는 여러 전문 에이전트를 조율한다. 다음에 일할 에이전트와 그에게 줄 작업을 고른다.
+에이전트:
+{% for a in agents %}- {{ a.name }}: {{ a.description }}
+{% endfor %}
+이미 충분한 결과가 모였으면 next=FINISH.

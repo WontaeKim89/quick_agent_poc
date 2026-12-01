@@ -51,3 +51,16 @@ Thumbs.db
 
 # uv
 uv.lock
+
+# white-label foundation
+.env*
+
+data/
+node_modules/
+.next/
+dist/
+.terraform/
+*.tfstate*
+*.tfvars
+!*.tfvars.example
+.pytest_cache/

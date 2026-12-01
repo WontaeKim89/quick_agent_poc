@@ -1,0 +1,78 @@
+# Layer 1 of 4: base <- {env} <- domains/<name>/agent.yaml <- ${ENV_VARS}
+# Model endpoints and secrets always come from env vars (Key Vault references in Azure).
+app:
+  service: ${SERVICE_NAME:-wl-agent}
+
+loop:
+  pattern: react          # react | plan_execute | router | workflow | reflexion | supervisor
+  max_steps: 6            # tool rounds before the model must answer
+  recursion_limit: 40
+
+llm:
+  timeout: 60
+  max_retries: 2
+  models:
+    main:                 # Microsoft Foundry deployment (default)
+      provider: foundry
+      endpoint: ${FOUNDRY_ENDPOINT:-}
+      deployment: ${FOUNDRY_DEPLOYMENT:-gpt-6-sol}
+      api_key: ${FOUNDRY_API_KEY:-}      # empty -> Managed Identity / az login
+    local:                # any OpenAI-compatible server (vLLM, LiteLLM)
+      provider: openai_compat
+      base_url: ${LOCAL_LLM_BASE_URL:-http://localhost:8081/v1}
+      model: ${LOCAL_LLM_MODEL:-qwen-local}
+      api_key: ${LOCAL_LLM_API_KEY:-}
+      extra_body: {chat_template_kwargs: {enable_thinking: false}}
+      params: {temperature: 0.2}
+  roles:
+    default: ${LLM_DEFAULT:-main}
+    planner: ${LLM_PLANNER:-main}
+    judge: ${LLM_JUDGE:-main}
+  fallback: []
+
+embedding:
+  provider: openai_compat
+  base_url: ${EMBEDDING_BASE_URL:-http://localhost:8090/v1}
+  model_id: wt-e5
+  dimension: 384
+  query_model: wt-e5-query
+  passage_model: wt-e5-passage
+  api_key: ${EMBEDDING_API_KEY:-}
+
+decision:
+  provider: ${DECISION_PROVIDER:-llm}     # decision_server | llm
+  base_url: ${DECISION_BASE_URL:-}
+  model: ${DECISION_MODEL:-}
+  path: ${DECISION_PATH:-/decide}
+  api_key: ${DECISION_API_KEY:-}
+  min_confidence: 0.6
+
+tools:
+  selector: embedding_topk   # embedding_topk | all
+  k: 5
+  timeout: 30
+
+memory:
+  checkpointer: memory       # memory | postgres
+  max_context_tokens: 6000
+  long_term: false
+
+streaming:
+  protocol: ag_ui
+  transport: sse
+  heartbeat_sec: 15
+  reconnect_grace_sec: 30
+
+guardrails:
+  pii: regex
+
+observability:
+  logging: {level: INFO, format: json, log_payload: false, mask_pii: true}
+  tracing: {exporter: none}
+  alerts:
+    dedup_window_sec: 300
+    channels: []
+
+api:
+  auth: none
+  cors_origins: ["*"]

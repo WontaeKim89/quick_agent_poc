@@ -1,0 +1,18 @@
+required_env: [FOUNDRY_ENDPOINT, POSTGRES_DSN, API_KEY]
+
+memory:
+  checkpointer: postgres
+  dsn: ${POSTGRES_DSN}
+
+observability:
+  logging: {level: INFO, format: json, log_payload: false, mask_pii: true}
+  tracing: {exporter: ${OTEL_EXPORTER:-none}, endpoint: ${OTEL_ENDPOINT:-}}
+  alerts:
+    channels:
+      - {type: slack, webhook_url: "${SLACK_WEBHOOK_URL:-}", min_level: ERROR}
+      - {type: telegram, token: "${TELEGRAM_TOKEN:-}", chat_id: "${TELEGRAM_CHAT_ID:-}", min_level: CRITICAL}
+
+api:
+  auth: api_key
+  api_keys: ["${API_KEY}"]
+  cors_origins: ["${UI_ORIGIN:-}"]
