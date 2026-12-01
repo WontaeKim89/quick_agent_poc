@@ -19,7 +19,7 @@ import numpy as np
 from langchain_core.tools import BaseTool
 
 from wl.obs.log import get_logger
-from wl.obs.trace import make_http_client
+from wl.obs.trace import inject_headers, make_http_client
 
 log = get_logger(__name__)
 
@@ -40,12 +40,43 @@ def load_domain_tools(domain_dir: Path, modules: list[str]) -> list[BaseTool]:
     return tools
 
 
+def _mcp_meta_traceparent() -> None:
+    """Every MCP tools/call carries traceparent in params._meta, for all transports.
+
+    HTTP transports also get the header from make_http_client, but stdio has no headers:
+    _meta is the only place. langchain-mcp-adapters does not pass `meta`, so we wrap
+    ClientSession.call_tool once.
+    ponytail: patches a third-party method; drop it when the adapter exposes `meta`.
+    """
+    from mcp import ClientSession
+
+    orig = ClientSession.call_tool
+    if getattr(orig, "_wl_trace", False):
+        return
+
+    async def call_tool(
+        self, name, arguments=None, read_timeout_seconds=None, progress_callback=None, *, meta=None
+    ):
+        return await orig(
+            self,
+            name,
+            arguments,
+            read_timeout_seconds,
+            progress_callback,
+            meta=inject_headers(meta),
+        )
+
+    call_tool._wl_trace = True
+    ClientSession.call_tool = call_tool
+
+
 async def load_mcp_tools(servers: dict) -> list[BaseTool]:
     """servers: {name: {transport: streamable_http, url: ..., headers: {...}}}"""
     if not servers:
         return []
     from langchain_mcp_adapters.client import MultiServerMCPClient
 
+    _mcp_meta_traceparent()
     conns = {}
     for name, c in servers.items():
         c = dict(c)

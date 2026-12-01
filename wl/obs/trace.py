@@ -63,6 +63,15 @@ def continue_trace(carrier: dict[str, str]):
         otel_context.detach(token)
 
 
+def instrument_db() -> None:
+    """psycopg (checkpointer, store, pgvector): every SQL statement gets a trailing
+    /*traceparent='00-...'*/ comment, so slow-query logs map back to the request."""
+    from opentelemetry.instrumentation.psycopg import PsycopgInstrumentor
+
+    if not PsycopgInstrumentor().is_instrumented_by_opentelemetry:
+        PsycopgInstrumentor().instrument(enable_commenter=True)
+
+
 def setup_tracing(cfg: dict, service: str, env: str) -> None:
     """Exporters: none | console | otlp (Langfuse, App Insights via collector, Jaeger ...)."""
     provider = TracerProvider(
@@ -79,6 +88,7 @@ def setup_tracing(cfg: dict, service: str, env: str) -> None:
                 OTLPSpanExporter(endpoint=cfg["endpoint"], headers=cfg.get("headers") or {})
             )
         )
+    instrument_db()
     # Even with exporter=none we keep a real provider: trace ids must exist for logs and
     # traceparent propagation regardless of where spans are shipped.
     if not isinstance(trace.get_tracer_provider(), TracerProvider):

@@ -33,7 +33,7 @@ AGENT=domains/bank-faq uv run uvicorn wl.api:app --port 8000
 docker build -t wl-agent . && docker run -p 8000:8000 -e AGENT=domains/bank-faq wl-agent
 ```
 
-테스트: `uv run pytest` (LLM 호출 없음. 가짜 모델 · 가짜 서버로 돈다)
+테스트 코드는 이 레포에 커밋하지 않는다. 로컬 `tests/` 에 두고 `uv run pytest` 로 돌린다(LLM 호출 없음, 가짜 모델 · 가짜 서버 · 로컬 Postgres).
 
 ## Design
 
@@ -72,7 +72,7 @@ guard_in (PII 마스킹 · 입력 가드레일) → <loop pattern> → guard_out
 | 스트리밍 형식은 AG-UI, 전송은 SSE | 이벤트 스키마를 새로 만들지 않는다. `ag-ui-protocol` 1.0 의 타입 · 인코더만 쓰고 LangGraph → AG-UI 변환은 직접 했다 (`wl/streaming.py` 한 파일) |
 | `ag-ui-langgraph` 는 쓰지 않는다 | 0.1.0 이고 Python 3.15 미지원이다. 변환이 150줄 정도라 직접 두는 쪽이 의존성 위험이 작다. 패키지가 안정되면 `run_events` 하나만 바꾸면 된다 |
 | HITL 은 AG-UI 표준 interrupt / resume 로 | `RUN_FINISHED(outcome=interrupt)` 로 멈추고 `RunAgentInput.resume` 으로 이어 간다. LangGraph `interrupt()` 와 1:1 로 맞는다 |
-| traceparent 는 공용 HTTP 클라이언트 팩토리에서 직접 넣는다 | 자동 계측에만 맡기면 SDK 가 따로 만든 클라이언트에서 빠진다. `make_http_client()` 요청 훅이 넣고, 테스트가 모든 출구를 확인한다 |
+| traceparent 는 공용 HTTP 클라이언트 팩토리에서 직접 넣는다 | 자동 계측에만 맡기면 SDK 가 따로 만든 클라이언트에서 빠진다. `make_http_client()` 요청 훅이 넣는다. HTTP 가 아닌 출구는 DB = psycopg 계측(SQL 주석), MCP stdio = 요청 `_meta`, 큐 = 메시지 carrier. 로컬 누락 검사가 출구마다 trace id 를 확인한다 |
 | Azure AI Search 는 SDK 대신 REST | SDK 는 자기 HTTP 파이프라인을 써서 traceparent 가 빠진다. 검색 · 색인 요청 두 개라 REST 로 충분하다 |
 | 지식 접근은 `retrieve(query, filters) -> list[Doc]` 하나 | RAG 는 첫 어댑터일 뿐이다. ontology · SQL view · 웹 검색도 같은 포트로 붙고, 에이전트와 UI 는 `Doc` 만 본다 |
 | 인덱싱은 Durable Functions 구조 (오케스트레이터 → parse · chunk · embed · index activity) | 단계마다 재시도와 진행 상태가 따로 남는다. 단계 함수는 `wl/knowledge/ingest.py` 에 두고, 로컬에서는 같은 함수를 순서대로 부른다 |
@@ -105,7 +105,6 @@ serving/                 wt-e5 임베딩 서버
 indexer/                 Azure Durable Functions 인덱서 (같은 단계 함수를 activity 로)
 ui/                      AG-UI 채팅 화면 (테마 토큰으로 화이트라벨)
 infra/                   Terraform (Container Apps · Foundry · AI Search · Postgres · Key Vault)
-tests/                   LLM 없이 도는 테스트 (traceparent 누락 검사 포함)
 data/                    (gitignore) 문서 원본 · 로컬 인덱스
 ```
 
@@ -184,7 +183,7 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 
 1. 어느 포트에 해당하는지 찾는다 (아래 모듈 표의 `포트`). 포트에 안 맞으면 새 포트를 만들기 전에, 기존 포트의 어댑터로 표현되는지 먼저 본다.
 2. 어댑터 클래스 하나를 해당 모듈 파일에 추가하고 모듈의 `PROVIDERS` / `STORES` / `NOTIFIERS` / `SELECTORS` 사전에 이름을 등록한다.
-3. 밖으로 HTTP 를 부르면 반드시 `make_http_client()` 로 클라이언트를 만든다. SDK 가 `http_client` 인자를 받으면 그걸로 넘기고, 안 받으면 REST 로 부른다. `tests/test_traceparent.py` 에 출구 한 줄을 추가한다.
+3. 밖으로 HTTP 를 부르면 반드시 `make_http_client()` 로 클라이언트를 만든다. SDK 가 `http_client` 인자를 받으면 그걸로 넘기고, 안 받으면 REST 로 부른다. 로컬 traceparent 누락 검사에 출구 한 줄을 추가한다. HTTP 가 아닌 출구(DB, stdio, 큐)는 `wl/obs/trace.py` 의 `inject_headers()` / 계측 라이브러리 한 곳으로 넣는다.
 4. `config/base.yaml` 또는 `agent.yaml` 에서 `provider: <새 이름>` 으로 바꾼다. 코드의 다른 곳은 고치지 않는다.
 5. 품질이 걸린 교체(LLM, 임베딩, decision 모델)는 골든셋을 돌려 이전 점수와 비교한다. 임베딩을 바꾸면 인덱스 이름에 `model_id` 가 들어가 있어서 기존 인덱스와 섞이지 않는다. 전체 재인덱싱이 필요하다.
 6. README 의 모듈 표에서 해당 행을 "구현" 으로 바꾼다.
@@ -193,7 +192,7 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 
 ## MCP and ontology
 
-- MCP: `tools.mcp` 에 서버를 적으면 시작할 때 `langchain-mcp-adapters` 로 tool 을 받아 selector 카탈로그에 넣는다. 도메인 tool 과 똑같이 top-k 선택 · 권한 · HITL 대상이 된다. HTTP 방식(`streamable_http`)은 `make_http_client` 를 넘겨서 traceparent 가 MCP 서버 로그까지 이어진다. stdio 방식은 아직 요청 `_meta` 에 넣지 않았다.
+- MCP: `tools.mcp` 에 서버를 적으면 시작할 때 `langchain-mcp-adapters` 로 tool 을 받아 selector 카탈로그에 넣는다. 도메인 tool 과 똑같이 top-k 선택 · 권한 · HITL 대상이 된다. HTTP 방식(`streamable_http`)은 `make_http_client` 를 넘겨서 traceparent 가 MCP 서버 로그까지 이어진다. stdio 방식은 헤더가 없어서 요청 `params._meta.traceparent` 로 넣는다(`ClientSession.call_tool` 래퍼 한 곳).
 - Ontology: 지금은 구현하지 않았다. 붙일 자리는 `knowledge.sources` 다. `retrieve(query, filters) -> list[Doc]` 를 구현한 `OntologyStore` (예: 그래프 DB 에서 엔티티 · 관계를 찾아 `Doc(text=관계 설명, metadata={entity_id ...})` 로 돌려줌)를 `STORES` 에 등록하면, 에이전트에는 `search_<이름>` tool 로 나타나고 출처 패널에도 그대로 뜬다. 엔티티 단위 질의(예: "A 상품과 같은 담보를 가진 상품")를 tool 로 따로 열고 싶으면 도메인 `tools.py` 에 두면 된다. 코어의 포트 모양은 바꿀 필요가 없다.
 
 ## Modules
@@ -519,12 +518,12 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 | 들어오는 요청에서 꺼내기 (기본) | 항상 쓴다 | opentelemetry-instrumentation-fastapi | 구현 · FastAPIInstrumentor |
 | HTTP 클라이언트 자동 주입 (기본) | LLM · Decision · Embedding · 검색 · 사내 API 처럼 HTTP 로 나가는 모든 호출 | opentelemetry-instrumentation-httpx · requests · aiohttp | 구현 · make_http_client 요청 훅 |
 | 공용 클라이언트 팩토리 (기본) | SDK 가 자기 클라이언트를 따로 만들어 주입이 빠질 때 | make_http_client() 를 SDK 의 http_client 인자로 전달 | 구현 · wl/obs/trace.py |
-| MCP 전파 | MCP 서버 로그와 에이전트 로그를 이어야 할 때 | HTTP 방식은 헤더, stdio 방식은 요청 _meta 에 넣기 | 구현 · HTTP 방식만 (httpx_client_factory) |
-| DB 전파 | 느린 쿼리가 어느 요청에서 나왔는지 찾을 때 | psycopg · SQLAlchemy 계측 | 추가 방법만 |
+| MCP 전파 | MCP 서버 로그와 에이전트 로그를 이어야 할 때 | HTTP 방식은 헤더, stdio 방식은 요청 _meta 에 넣기 | 구현 · HTTP 헤더 + stdio _meta (ClientSession.call_tool 래퍼) |
+| DB 전파 | 느린 쿼리가 어느 요청에서 나왔는지 찾을 때 | psycopg · SQLAlchemy 계측 | 구현 · psycopg 계측, SQL 주석에 traceparent |
 | 큐 · 백그라운드 전파 | 요청을 큐에 넣고 다른 프로세스가 이어서 처리할 때 | 메시지 속성에 inject, 꺼낼 때 extract | 구현 · continue_trace(carrier) · 인덱서 activity |
 | 스레드 전파 | 동기 함수를 스레드로 돌릴 때 | contextvars.copy_context().run | 추가 방법만 |
 | 응답에 trace_id 돌려주기 | 사용자가 문의할 때 번호 하나로 로그를 찾게 하려 할 때 | 응답 헤더와 스트림 첫 이벤트에 포함 | 구현 · X-Trace-Id 헤더 · RUN_STARTED |
-| 누락 검사 테스트 | 새 출구를 추가할 때마다 빠지지 않게 할 때 | 가짜 서버로 나가는 요청마다 traceparent 유무를 assert | 구현 · tests/test_traceparent.py |
+| 누락 검사 테스트 | 새 출구를 추가할 때마다 빠지지 않게 할 때 | 가짜 서버로 나가는 요청마다 traceparent 유무를 assert | 구현 · 로컬 테스트 (레포 미포함): LLM·임베딩·Decision·검색·Slack·Telegram·MCP HTTP/stdio·Postgres |
 
 - asyncio.create_task 는 문맥을 복사해 주지만, 스레드 풀(run_in_executor)은 복사하지 않는다. 여기서 가장 많이 끊긴다.
 
@@ -670,7 +669,7 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 | 개인정보 마스킹 | 구현 | 정규식 + Luhn, 되돌릴 수 있는 치환 · redact |
 | 권한 · 감사 로그 | 부분 | 역할별 tool · 감사 로그 이벤트. 문서 ACL 필터는 추가 방법만 |
 | Logging | 구현 | structlog · 환경 프리셋 · trace_id 자동 · ERROR → 알림 |
-| Trace 전파 | 구현 | 공용 클라이언트 + 누락 검사 테스트. DB · MCP stdio 는 미적용 |
+| Trace 전파 | 구현 | HTTP 출구 전부(공용 클라이언트) + DB(psycopg 주석) + MCP(HTTP 헤더 · stdio _meta) + 인덱서 activity carrier. 누락 검사는 로컬 테스트 |
 | Tracing · 메트릭 | 부분 | OTel span (node · llm · tool) + run.finish 메트릭 로그. 대시보드는 없음 |
 | 에러 알림 | 구현 | Slack 웹훅 · Telegram · 콘솔, 중복 억제, 레벨별 |
 | 평가 | 구현 | golden.jsonl 러너(포함 문자열·tool 경로·출처·interrupt·판정 모델) + 종료 코드 게이트. Ragas 는 추가 방법만 |
