@@ -1,43 +1,64 @@
 #!/usr/bin/env bash
 # One-time removal of first-attempt resources the new stack cannot adopt. Runs in the apply job
-# (after approval) and does nothing once vnet-wlagent-ix-stg is gone. Deletes only resources
-# tagged azstack-project=wlagent.
+# (after approval) and does nothing once vnet-wlagent-ix-stg is gone.
 #   cae-wlagent-stg       no VNet integration (cannot be added later) -> Terraform re-creates it
 #   vnet-wlagent-ix-stg   indexer-only /24 VNet; the NAT gateway must move to the stack VNet
 #   role assignments of id-wlagent-stg -> Terraform re-creates them
+# Every resource it touches must carry azstack-project=wlagent; otherwise it stops before any change.
+#   infra/legacy-cleanup.sh <resource-group> [--dry]
 set -euo pipefail
-RG=$1
+RG=$1 DRY=${2:-}
 P=wlagent
 
-tagged() {
-  [ "$(az resource show --ids "$1" --query "tags.\"azstack-project\"" -o tsv 2>/dev/null)" = "$P" ]
+run() {
+  if [ "$DRY" = --dry ]; then echo "[dry] $*"; else "$@"; fi
 }
 
-VNET=$(az network vnet show -g "$RG" -n "vnet-$P-ix-stg" --query id -o tsv 2>/dev/null || true)
+id_of() { # <type> <name>
+  az resource show -g "$RG" --resource-type "$1" -n "$2" --query id -o tsv 2>/dev/null || true
+}
+
+require_tag() {
+  local tag
+  tag=$(az resource show --ids "$1" --query "tags.\"azstack-project\"" -o tsv)
+  if [ "$tag" != "$P" ]; then
+    echo "refusing: $1 is tagged azstack-project='$tag', not $P"
+    exit 1
+  fi
+}
+
+VNET=$(id_of Microsoft.Network/virtualNetworks "vnet-$P-ix-stg")
 if [ -z "$VNET" ]; then
   echo "legacy-cleanup: nothing to do"
   exit 0
 fi
-tagged "$VNET" || { echo "vnet-$P-ix-stg is not tagged $P; refusing"; exit 1; }
+CAE=$(id_of Microsoft.App/managedEnvironments "cae-$P-stg")
+ST=$(id_of Microsoft.Storage/storageAccounts "st${P}stg7311")
+UAMI=$(id_of Microsoft.ManagedIdentity/userAssignedIdentities "id-$P-stg")
+
+# Check all targets first, change nothing until every one passes.
+for id in "$VNET" $CAE $ST $UAMI; do require_tag "$id"; done
+echo "tag check passed: all targets are $P"
 
 # Storage service-endpoint rules point at the old subnet; drop them first.
-ST=st${P}stg7311
-for sn in $(az storage account network-rule list -g "$RG" -n "$ST" --query "virtualNetworkRules[].virtualNetworkResourceId" -o tsv 2>/dev/null); do
-  az storage account network-rule remove -g "$RG" -n "$ST" --subnet "$sn" -o none
-done
-
-CAE=$(az containerapp env show -g "$RG" -n "cae-$P-stg" --query "{id:id,v:properties.vnetConfiguration.infrastructureSubnetId}" -o tsv 2>/dev/null || true)
-read -r CAE_ID CAE_SUBNET <<<"$CAE" || true
-if [ -n "${CAE_ID:-}" ] && [ -z "${CAE_SUBNET:-}" ] && tagged "$CAE_ID"; then
-  echo "deleting $CAE_ID (no VNet integration)"
-  az containerapp env delete --ids "$CAE_ID" --yes -o none
+if [ -n "$ST" ]; then
+  for sn in $(az storage account network-rule list --ids "$ST" --query "virtualNetworkRules[].virtualNetworkResourceId" -o tsv); do
+    run az storage account network-rule remove --ids "$ST" --subnet "$sn" -o none
+  done
 fi
 
-echo "deleting $VNET"
-az network vnet delete --ids "$VNET" -o none
+if [ -n "$CAE" ] && [ -z "$(az containerapp env show --ids "$CAE" --query properties.vnetConfiguration.infrastructureSubnetId -o tsv)" ]; then
+  echo "delete $CAE (no VNet integration)"
+  run az containerapp env delete --ids "$CAE" --yes -o none
+fi
 
-PID=$(az identity show -g "$RG" -n "id-$P-stg" --query principalId -o tsv)
-for id in $(az role assignment list --assignee "$PID" --all --query "[].id" -o tsv); do
-  echo "deleting role assignment $id"
-  az role assignment delete --ids "$id" -o none
-done
+echo "delete $VNET"
+run az network vnet delete --ids "$VNET" -o none
+
+if [ -n "$UAMI" ]; then
+  PID=$(az identity show --ids "$UAMI" --query principalId -o tsv)
+  for ra in $(az role assignment list --assignee "$PID" --all --query "[].id" -o tsv); do
+    echo "delete role assignment $ra"
+    run az role assignment delete --ids "$ra" -o none
+  done
+fi

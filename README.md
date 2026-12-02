@@ -698,19 +698,21 @@ vnet-wlagent-stg 10.60.0.0/16
 - 트레이스는 OTLP(`/api/public/otel`)로 Langfuse VM 에 바로 보낸다. 앱 코드는 바꾸지 않았고 `OTEL_EXPORTER=otlp` 와 인증 헤더 env 만 준다. traceparent 의 trace_id 가 Langfuse trace id 와 같다.
 - AI Search 대신 Postgres pgvector 를 쓰려면 `KNOWLEDGE_STORE` 변수(Terraform `knowledge_store=pgvector`) 하나만 바꾼다. (pgvector 검색 어댑터는 아직 없다.)
 
-### 처음 한 번
+### 처음 한 번 (순서대로)
 
-```bash
-infra/bootstrap.sh init <resource-group> WontaeKim89/quick_agent_poc
-# tfstate Storage(공유 키 off), CI 신원 id-wlagent-github + federated credential(environment:staging),
-# Easy Auth 용 앱 등록, GitHub secret/variable 을 만든다.
-```
-
-그리고, 첫 배포가 끝나면 Actions 요약에 나오는 redirect URI 두 개를 앱 등록에 넣는다.
-
-```bash
-infra/bootstrap.sh redirect https://ca-wlagent-web-stg.<domain>/.auth/login/aad/callback https://ca-wlagent-lf-stg.<domain>/.auth/login/aad/callback
-```
+1. RG Owner 계정으로 `az login` 한 뒤 bootstrap 을 돌린다. tfstate Storage(공유 키 off), CI 신원 `id-wlagent-github` + federated credential(`environment:staging`), Easy Auth 용 앱 등록 `wlagent-staging-auth`, GitHub secret/variable 을 만든다.
+   ```bash
+   infra/bootstrap.sh init <resource-group> WontaeKim89/quick_agent_poc
+   ```
+2. Actions → deploy-staging → Run workflow(`deploy`). plan 잡 승인 → 요약 확인 → deploy 잡 승인.
+   첫 apply 직전에 `infra/legacy-cleanup.sh` 가 첫 시도 때 만든 cae · 인덱서 VNet · 역할 할당을 지운다. 대상 중 하나라도 `azstack-project=wlagent` 태그가 아니면 아무것도 바꾸지 않고 멈춘다. (`--dry` 로 미리 볼 수 있다.)
+3. Actions 요약에 나온 redirect URI 두 개를 앱 등록에 넣는다.
+   ```bash
+   infra/bootstrap.sh redirect https://ca-wlagent-web-stg.<domain>/.auth/login/aad/callback https://ca-wlagent-lf-stg.<domain>/.auth/login/aad/callback
+   ```
+4. 첫 apply 가 끝나면 `infra/staging/imports.tf` 를 지운다. (import 대상이 state 에 들어간 뒤에는 필요 없고, destroy 후 새로 만들 때 import 가 실패한다.)
+5. 문서를 올리고 색인한다: `infra/upload-docs.sh <rg> <문서 폴더>` → `action=index`.
+6. 골든셋: `action=eval`.
 
 ### 배포 흐름 (`.github/workflows/deploy-staging.yml`)
 
@@ -740,7 +742,12 @@ az resource list -g <rg> --query "[?tags.\"azstack-project\"=='wlagent'].{name:n
 az resource list -g <rg> --query "[?tags.\"azstack-project\"=='wlagent'].id" -o tsv | xargs -r az resource delete --ids
 # 4) 앱 등록은 태그가 없어서 따로 지운다
 az ad app delete --id $(az ad app list --display-name wlagent-staging-auth --query '[0].appId' -o tsv)
+# 5) destroy 를 건너뛰고 태그로만 지웠다면, 다른 프로젝트 소유 privatelink.blob zone 에 남은 우리 A 레코드를 지운다
+az network private-dns record-set a delete -g <rg> -z privatelink.blob.core.windows.net -n stwlagentstg7311 --yes
 ```
+
+- 태그 삭제는 의존 관계 순서를 모른다. 한 번에 안 지워지면(서브넷 사용 중 등) 같은 명령을 다시 돌린다.
+- RG 와 다른 프로젝트 리소스는 태그가 다르므로 위 명령에 걸리지 않는다. 실행 전에 1) 의 목록을 꼭 본다.
 
 (Foundry 계정은 삭제 후 soft-delete 상태로 남는다. 같은 이름을 다시 쓰려면 `az cognitiveservices account purge` 가 필요하다.)
 
