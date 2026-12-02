@@ -1,12 +1,11 @@
 # Repo-specific (not part of the azstack template): AI Search + Durable Functions indexer.
 # render copies the template files over infra/stack/ but leaves this file alone.
 #
-# DECISION : Flex Consumption Function App, VNet-integrated, outbound through a NAT gateway.
-# WHY      : azstack blocks storage open to the internet. Flex reaches its own storage through a
-#            subnet service endpoint, and the NAT gives it one fixed outbound IP so the embedding
-#            Container App (IP allowlist) can let it in. Add the NAT IP to access.allow after the
-#            first apply.
-# LIMIT    : NAT gateway is the only always-on cost here (~$33/month). Delete with the stack.
+# DECISION : Flex Consumption Function App in the stack VNet (network.exposure=hybrid, egress=nat).
+# WHY      : subscription policy blocks public KV/PG and AI/Search without network rules. Flex reaches
+#            its storage through a service endpoint; outbound shares the stack NAT IP, which the
+#            embedding app (IP allowlist) and AI Search (ip rules) let in.
+# LIMIT    : AI Search Free has no private endpoint, so it stays public with an IP allowlist.
 
 locals {
   ix = try(local.s.indexer, null)
@@ -20,6 +19,7 @@ resource "azurerm_search_service" "search" {
   # aadOrApiKey: the app and the indexer use Entra tokens (UAMI); keys stay for portal use.
   local_authentication_enabled = true
   authentication_failure_mode  = "http401WithBearerChallenge"
+  allowed_ips                  = concat([for c in local.allow_ips : split("/", c)[0] if !startswith(c, "10.")], [azurerm_public_ip.nat[0].ip_address])
   tags                         = local.tags
 }
 
@@ -30,19 +30,11 @@ resource "azurerm_role_assignment" "search" {
   principal_id         = azurerm_user_assigned_identity.app.principal_id
 }
 
-resource "azurerm_virtual_network" "ix" {
-  name                = "vnet-${local.p}-ix-${local.e}"
-  resource_group_name = local.rg
-  location            = local.s.region
-  address_space       = [local.ix.vnet_cidr]
-  tags                = local.tags
-}
-
 resource "azurerm_subnet" "func" {
   name                 = "snet-func"
   resource_group_name  = local.rg
-  virtual_network_name = azurerm_virtual_network.ix.name
-  address_prefixes     = [cidrsubnet(local.ix.vnet_cidr, 2, 0)]
+  virtual_network_name = azurerm_virtual_network.vnet[0].name
+  address_prefixes     = [cidrsubnet(local.vnet_cidr, 24 - local.vnet_prefix, 4)]
   service_endpoints    = ["Microsoft.Storage"]
 
   delegation {
@@ -54,31 +46,10 @@ resource "azurerm_subnet" "func" {
   }
 }
 
-resource "azurerm_public_ip" "ixnat" {
-  name                = "pip-${local.p}-nat-${local.e}"
-  resource_group_name = local.rg
-  location            = local.s.region
-  allocation_method   = "Static"
-  sku                 = "Standard"
-  tags                = local.tags
-}
-
-resource "azurerm_nat_gateway" "ix" {
-  name                = "ng-${local.p}-${local.e}"
-  resource_group_name = local.rg
-  location            = local.s.region
-  sku_name            = "Standard"
-  tags                = local.tags
-}
-
-resource "azurerm_nat_gateway_public_ip_association" "ix" {
-  nat_gateway_id       = azurerm_nat_gateway.ix.id
-  public_ip_address_id = azurerm_public_ip.ixnat.id
-}
-
+# Same NAT as the Container Apps subnet: one fixed outbound IP for apps and indexer.
 resource "azurerm_subnet_nat_gateway_association" "func" {
   subnet_id      = azurerm_subnet.func.id
-  nat_gateway_id = azurerm_nat_gateway.ix.id
+  nat_gateway_id = azurerm_nat_gateway.nat[0].id
 }
 
 resource "azurerm_storage_account" "ix" {
@@ -94,7 +65,7 @@ resource "azurerm_storage_account" "ix" {
   network_rules {
     default_action             = "Deny"
     bypass                     = ["AzureServices"]
-    ip_rules                   = [for c in local.allow_ips : split("/", c)[0]]
+    ip_rules                   = [for c in local.allow_ips : split("/", c)[0] if !startswith(c, "10.")]
     virtual_network_subnet_ids = [azurerm_subnet.func.id]
   }
 }
@@ -188,6 +159,19 @@ output "indexer" {
     function_app = azurerm_function_app_flex_consumption.ix.name
     storage      = azurerm_storage_account.ix.name
     search       = "https://${azurerm_search_service.search.name}.search.windows.net"
-    nat_ip       = azurerm_public_ip.ixnat.ip_address
+    nat_ip       = azurerm_public_ip.nat[0].ip_address
   }
+}
+
+# Operator runs the golden set from a workstation against the same model and index.
+resource "azurerm_role_assignment" "ops_ai" {
+  scope                = azurerm_cognitive_account.ai[0].id
+  role_definition_name = "Cognitive Services OpenAI User"
+  principal_id         = data.azurerm_client_config.me.object_id
+}
+
+resource "azurerm_role_assignment" "ops_search" {
+  scope                = azurerm_search_service.search.id
+  role_definition_name = "Search Index Data Reader"
+  principal_id         = data.azurerm_client_config.me.object_id
 }
