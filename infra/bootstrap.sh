@@ -25,7 +25,7 @@ init() {
   # tfstate storage: name is stored as a GitHub variable, so a random suffix is fine.
   st=$(az storage account list -g "$rg" --query "[?tags.\"azstack-project\"=='$P' && starts_with(name,'st${P}tf')].name | [0]" -o tsv)
   if [ -z "$st" ]; then
-    st="st${P}tf$(LC_ALL=C tr -dc a-z0-9 </dev/urandom | head -c 6)"
+    st="st${P}tf$(openssl rand -hex 3)"
     az storage account create -g "$rg" -n "$st" -l "$loc" --sku Standard_LRS --kind StorageV2 \
       --min-tls-version TLS1_2 --allow-blob-public-access false --allow-shared-key-access false \
       --public-network-access Enabled --default-action Deny --tags "$TAG" azstack-env=shared -o none

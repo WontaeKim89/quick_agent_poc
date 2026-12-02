@@ -42,8 +42,9 @@ echo "tag check passed: all targets are $P"
 
 # Storage service-endpoint rules point at the old subnet; drop them first.
 if [ -n "$ST" ]; then
-  for sn in $(az storage account network-rule list --ids "$ST" --query "virtualNetworkRules[].virtualNetworkResourceId" -o tsv); do
-    run az storage account network-rule remove --ids "$ST" --subnet "$sn" -o none
+  SN=$(az storage account network-rule list -g "$RG" -n "st${P}stg7311" --query "virtualNetworkRules[].virtualNetworkResourceId" -o tsv)
+  for sn in $SN; do
+    run az storage account network-rule remove -g "$RG" -n "st${P}stg7311" --subnet "$sn" -o none
   done
 fi
 
