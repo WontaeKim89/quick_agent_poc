@@ -1,0 +1,294 @@
+# Staging deploy for the white-label agent (Azure, private network).
+#
+#   plan    terraform plan (summary only, logs are public) + az acr build api/embed:<sha>
+#   deploy  legacy cleanup (once) -> terraform apply -> web: 0-traffic revision -> /healthz -> 100%
+#           -> embed update -> indexer code deploy + one Durable run -> ops job (migrate, Langfuse, trace)
+#   workflow_dispatch action: deploy | index (one Durable run) | eval (golden set) | destroy
+#
+# Both jobs use environment `staging` (required reviewer). The CI identity's federated credential
+# accepts only `repo:<owner>/<repo>:environment:staging`, so every Azure login needs that approval:
+# approve #1 starts the plan, approve #2 applies what the plan job printed.
+# The runner only uses Azure's control plane. Data work inside the VNet runs in the ACA Job.
+#
+# Setup once: infra/bootstrap.sh init (secrets AZURE_CLIENT_ID/TENANT_ID/SUBSCRIPTION_ID,
+# ENTRA_CLIENT_SECRET; variables AZURE_RG, TFSTATE_ACCOUNT, ENTRA_CLIENT_ID, DEPLOY_ENABLED=true).
+# Optional: secret SLACK_WEBHOOK_URL, variables KNOWLEDGE_STORE, LANGFUSE_ADMIN_EMAIL.
+# No Claude actions / claude CLI here (owner rule).
+name: deploy-staging
+
+on:
+  push:
+    branches: [WontaeKim89/white-label-foundation]
+    paths-ignore: ["**.md", "ui/**/*.md"]
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [deploy, index, eval, destroy]
+        default: deploy
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+env:
+  ACTION: ${{ inputs.action || 'deploy' }}
+  RG: ${{ vars.AZURE_RG }}
+  TAG: ${{ github.sha }}
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+  TF_VAR_resource_group: ${{ vars.AZURE_RG }}
+  TF_VAR_image_tag: ${{ github.sha }}
+  TF_VAR_entra_client_id: ${{ vars.ENTRA_CLIENT_ID }}
+  TF_VAR_knowledge_store: ${{ vars.KNOWLEDGE_STORE || 'ai_search' }}
+  TF_VAR_langfuse_admin_email: ${{ vars.LANGFUSE_ADMIN_EMAIL || 'admin@example.com' }}
+  TFDIR: infra/staging
+
+jobs:
+  plan:
+    if: vars.DEPLOY_ENABLED == 'true' && (github.event_name == 'push' || inputs.action == 'deploy' || inputs.action == 'destroy')
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: 1.14.4, terraform_wrapper: false }
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Open tfstate firewall for this runner
+        run: &open_state |
+          echo "RUNNER_IP=$(curl -s https://api.ipify.org)" >> "$GITHUB_ENV"
+          IP=$(curl -s https://api.ipify.org)
+          az storage account network-rule add -g "$RG" -n "${{ vars.TFSTATE_ACCOUNT }}" --ip-address "$IP" -o none
+          sleep 30 # rule propagation
+
+      - name: Terraform plan
+        env:
+          TF_VAR_entra_client_secret: ${{ secrets.ENTRA_CLIENT_SECRET }}
+          TF_VAR_slack_webhook_url: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          terraform -chdir=$TFDIR init -no-color \
+            -backend-config="resource_group_name=$RG" \
+            -backend-config="storage_account_name=${{ vars.TFSTATE_ACCOUNT }}" \
+            -backend-config="container_name=tfstate" -backend-config="key=staging.tfstate" \
+            -backend-config="use_azuread_auth=true" -backend-config="use_oidc=true" > /dev/null
+          DESTROY=""; [ "$ACTION" = destroy ] && DESTROY="-destroy"
+          terraform -chdir=$TFDIR plan $DESTROY -no-color -lock-timeout=5m -out=tfplan > /dev/null
+          # Public repo: print actions and addresses only, never attribute values.
+          terraform -chdir=$TFDIR show -json tfplan | jq -r '
+            [.resource_changes[] | select(.change.actions != ["no-op"] or .change.importing)
+             | "\(.change.actions | join("+"))\(if .change.importing then " (import)" else "" end)  \(.address)"] as $rows
+            | "### terraform plan\n\n```\n" + ($rows | join("\n")) + "\n```\n"
+              + ([.resource_changes[] | .change.actions | join("+")] | group_by(.) | map("\(.[0]): \(length)") | join(" · "))
+          ' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Build images in ACR
+        if: env.ACTION != 'destroy'
+        run: |
+          ACR=$(az acr list -g "$RG" --query "[?tags.\"azstack-project\"=='wlagent'].name | [0]" -o tsv)
+          az acr build -r "$ACR" -t "wlagent/api:$TAG" -f Dockerfile . -o none &
+          A=$!
+          az acr build -r "$ACR" -t "wlagent/embed:$TAG" -f serving/Dockerfile . -o none &
+          B=$!
+          wait $A && wait $B
+
+      - name: Close tfstate firewall
+        if: always()
+        run: &close_state |
+          [ -n "${RUNNER_IP:-}" ] && az storage account network-rule remove -g "$RG" -n "${{ vars.TFSTATE_ACCOUNT }}" --ip-address "$RUNNER_IP" -o none || true
+
+  deploy:
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_version: 1.14.4, terraform_wrapper: false }
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Remove first-attempt resources (one-time)
+        if: env.ACTION != 'destroy'
+        run: bash infra/legacy-cleanup.sh "$RG"
+
+      - name: Open tfstate firewall for this runner
+        run: *open_state
+
+      - name: Terraform apply
+        env:
+          TF_VAR_entra_client_secret: ${{ secrets.ENTRA_CLIENT_SECRET }}
+          TF_VAR_slack_webhook_url: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          terraform -chdir=$TFDIR init -no-color \
+            -backend-config="resource_group_name=$RG" \
+            -backend-config="storage_account_name=${{ vars.TFSTATE_ACCOUNT }}" \
+            -backend-config="container_name=tfstate" -backend-config="key=staging.tfstate" \
+            -backend-config="use_azuread_auth=true" -backend-config="use_oidc=true" > /dev/null
+          DESTROY=""; [ "$ACTION" = destroy ] && DESTROY="-destroy"
+          terraform -chdir=$TFDIR plan $DESTROY -no-color -lock-timeout=5m -out=tfplan > /dev/null
+          terraform -chdir=$TFDIR show -json tfplan | jq -r '[.resource_changes[] | .change.actions | join("+")] | group_by(.) | map("\(.[0]): \(length)") | join(" · ")'
+          # Apply output can echo attribute values; keep only progress/error lines.
+          set +e
+          terraform -chdir=$TFDIR apply -no-color -lock-timeout=5m tfplan > apply.log 2>&1; RC=$?
+          set -e
+          grep -E "complete after|Error|error:|Apply complete" apply.log | grep -v "sensitive" || true
+          [ $RC = 0 ] || exit $RC
+          if [ "$ACTION" != destroy ]; then
+            terraform -chdir=$TFDIR output -json names > names.json
+            terraform -chdir=$TFDIR output -raw web_url > web_url.txt
+            terraform -chdir=$TFDIR output -raw langfuse_url > lf_url.txt
+            terraform -chdir=$TFDIR output -json redirect_uris > redirect.json
+          fi
+
+      - name: Close tfstate firewall
+        if: always()
+        run: *close_state
+
+      - name: Leftover tagged resources (destroy)
+        if: env.ACTION == 'destroy'
+        run: |
+          az resource list -g "$RG" --query "[?tags.\"azstack-project\"=='wlagent'].{name:name,type:type}" -o table | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Roll out web (0-traffic revision -> health -> 100%)
+        if: env.ACTION == 'deploy'
+        run: |
+          WEB=$(jq -r .web names.json); ACR=$(jq -r .acr names.json)
+          SUFFIX="r${{ github.run_number }}-${{ github.run_attempt }}"
+          CUR=$(az containerapp revision list -g "$RG" -n "$WEB" --query "[?properties.trafficWeight > \`0\`].name | [0]" -o tsv)
+          az containerapp ingress traffic set -g "$RG" -n "$WEB" --revision-weight "$CUR=100" -o none
+          az containerapp update -g "$RG" -n "$WEB" --image "$ACR.azurecr.io/wlagent/api:$TAG" --revision-suffix "$SUFFIX" -o none
+          NEW="$WEB--$SUFFIX"
+          FQDN=$(az containerapp revision show -g "$RG" -n "$WEB" --revision "$NEW" --query properties.fqdn -o tsv)
+          for i in $(seq 1 40); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "https://$FQDN/healthz" || true)
+            [ "$code" = 200 ] && break; sleep 15
+          done
+          if [ "$code" != 200 ]; then
+            echo "::error::new revision $NEW unhealthy ($code); keeping $CUR"
+            az containerapp revision deactivate -g "$RG" -n "$WEB" --revision "$NEW" -o none
+            exit 1
+          fi
+          az containerapp ingress traffic set -g "$RG" -n "$WEB" --revision-weight "$NEW=100" -o none
+          [ "$CUR" != "$NEW" ] && az containerapp revision deactivate -g "$RG" -n "$WEB" --revision "$CUR" -o none || true
+          echo "web: $NEW promoted" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Roll out embed
+        if: env.ACTION == 'deploy'
+        run: |
+          az containerapp update -g "$RG" -n "$(jq -r .embed names.json)" \
+            --image "$(jq -r .acr names.json).azurecr.io/wlagent/embed:$TAG" -o none
+
+      - uses: astral-sh/setup-uv@v6
+        if: env.ACTION == 'deploy'
+      - name: Deploy indexer code
+        if: env.ACTION == 'deploy'
+        run: |
+          make -C indexer zip
+          FUNC=$(jq -r .function_app names.json); IP=$(curl -s https://api.ipify.org)
+          az functionapp config access-restriction add -g "$RG" -n "$FUNC" --rule-name runner \
+            --action Allow --ip-address "$IP/32" --priority 200 --scm-site true -o none
+          trap 'az functionapp config access-restriction remove -g "$RG" -n "$FUNC" --rule-name runner --scm-site true -o none' EXIT
+          az functionapp deployment source config-zip -g "$RG" -n "$FUNC" --src indexer/indexer.zip -o none
+
+      - name: Run ops job (migrate, Langfuse check, trace lookup)
+        if: env.ACTION == 'deploy'
+        run: &ops |
+          JOB=$(jq -r .ops_job names.json 2>/dev/null || echo job-wlagent-ops)
+          ACR=$(az acr list -g "$RG" --query "[?tags.\"azstack-project\"=='wlagent'].name | [0]" -o tsv)
+          if [ "$ACTION" = eval ]; then
+            TASK="eval"  # golden set against whatever image is deployed
+            az containerapp job update -g "$RG" -n "$JOB" --args "$TASK" -o none
+          else
+            TASK="all"
+            az containerapp job update -g "$RG" -n "$JOB" --image "$ACR.azurecr.io/wlagent/api:$TAG" --args "$TASK" -o none
+          fi
+          EXE=$(az containerapp job start -g "$RG" -n "$JOB" --query name -o tsv)
+          for i in $(seq 1 120); do
+            ST=$(az containerapp job execution show -g "$RG" -n "$JOB" --job-execution-name "$EXE" --query properties.status -o tsv)
+            case "$ST" in Succeeded|Failed|Stopped|Degraded) break ;; esac; sleep 20
+          done
+          echo "ops $TASK: $EXE $ST" | tee -a "$GITHUB_STEP_SUMMARY"
+          # Console logs reach Log Analytics a few minutes later.
+          LAW=$(az monitor log-analytics workspace show -g "$RG" -n log-wlagent-stg --query customerId -o tsv)
+          for i in $(seq 1 20); do
+            OUT=$(az monitor log-analytics query -w "$LAW" -o tsv --analytics-query \
+              "ContainerAppConsoleLogs_CL | where ContainerGroupName_s startswith '$EXE' | where Log_s has '\"ops\"' | project Log_s" 2>/dev/null || true)
+            [ -n "$OUT" ] && break; sleep 30
+          done
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; echo "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
+          [ "$ST" = Succeeded ]
+
+      - name: URLs
+        if: env.ACTION == 'deploy'
+        run: |
+          {
+            echo "### staging"
+            echo "- web: $(cat web_url.txt)"
+            echo "- Langfuse: $(cat lf_url.txt)"
+            echo "- Entra redirect URIs (once: infra/bootstrap.sh redirect ...): $(jq -r 'join(" ")' redirect.json)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # One Durable indexer pass over docs/ (upload first: infra/upload-docs.sh), polled to the end.
+  # The indexer writes the AI Search index (created on first upsert).
+  index:
+    if: vars.DEPLOY_ENABLED == 'true' && inputs.action == 'index'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 70
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Durable indexer run
+        run: |
+          FUNC=$(az functionapp list -g "$RG" --query "[?tags.\"azstack-project\"=='wlagent'].name | [0]" -o tsv)
+          IP=$(curl -s https://api.ipify.org)
+          az functionapp config access-restriction add -g "$RG" -n "$FUNC" --rule-name runner \
+            --action Allow --ip-address "$IP/32" --priority 200 -o none
+          trap 'az functionapp config access-restriction remove -g "$RG" -n "$FUNC" --rule-name runner -o none' EXIT
+          sleep 30
+          KEY=$(az functionapp keys list -g "$RG" -n "$FUNC" --query functionKeys.default -o tsv)
+          HOST=$(az functionapp show -g "$RG" -n "$FUNC" --query defaultHostName -o tsv)
+          echo "::add-mask::$KEY"
+          STATUS_URL=$(curl -sf -X POST "https://$HOST/api/ingest?code=$KEY" -H 'content-type: application/json' \
+            -d '{"prefix": "", "source": "search_documents"}' | jq -r .statusQueryGetUri)
+          for i in $(seq 1 200); do
+            R=$(curl -sf "$STATUS_URL"); S=$(echo "$R" | jq -r .runtimeStatus)
+            case "$S" in Completed|Failed|Terminated) break ;; esac; sleep 15
+          done
+          echo "index: $S $(echo "$R" | jq -c .output)" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$S" = Completed ] && [ "$(echo "$R" | jq '.output.failed | length')" = 0 ]
+
+  eval:
+    if: vars.DEPLOY_ENABLED == 'true' && inputs.action == 'eval'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 60
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Golden set via ops job
+        run: *ops

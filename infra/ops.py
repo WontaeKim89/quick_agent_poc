@@ -1,0 +1,104 @@
+"""In-VNet data-plane tasks for staging, run by the ACA Job job-wlagent-ops (api image).
+
+The GitHub runner only talks to Azure's control plane; anything that needs Postgres, AI Search,
+Storage or Langfuse (all private) runs here.
+
+    python ops.py all              migrate + langfuse + trace
+    python ops.py migrate          checkpointer/store tables
+    python ops.py langfuse         Langfuse health + project keys valid
+    python ops.py trace            one agent turn, then find its trace_id in Langfuse
+    python ops.py eval             golden set of the current AGENT domain (JSON report on stdout)
+
+Env: the app env + LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY.
+The indexer run is triggered by the workflow itself (function inbound allows the runner IP briefly).
+"""
+
+import asyncio
+import json
+import os
+import sys
+
+import httpx
+
+from wl.obs.trace import make_http_client
+
+LF = os.getenv("LANGFUSE_HOST", "")
+LF_AUTH = (os.getenv("LANGFUSE_PUBLIC_KEY", ""), os.getenv("LANGFUSE_SECRET_KEY", ""))
+
+
+def log(step: str, **kw) -> None:
+    print(json.dumps({"ops": step, **kw}, ensure_ascii=False), flush=True)
+
+
+async def migrate() -> None:
+    from wl.config import load_config
+    from wl.memory import open_memory
+
+    async with open_memory(load_config().memory):  # setup() creates/upgrades the tables
+        pass
+    log("migrate", ok=True)
+
+
+async def langfuse() -> None:
+    async with make_http_client(auth=LF_AUTH) as c:
+        for _ in range(60):  # first boot pulls images and runs migrations
+            try:
+                if (await c.get(f"{LF}/api/public/health")).status_code == 200:
+                    break
+            except httpx.HTTPError:
+                pass
+            await asyncio.sleep(10)
+        r = await c.get(f"{LF}/api/public/projects")
+        r.raise_for_status()
+    log("langfuse", ok=True, projects=[p["name"] for p in r.json()["data"]])
+
+
+async def trace() -> None:
+    from opentelemetry import trace as otel
+
+    from wl.agent import build_agent
+    from wl.api import setup_observability
+    from wl.config import load_config
+    from wl.eval import run_case
+    from wl.obs.trace import current_trace_id, tracer
+
+    s = load_config()
+    setup_observability(s)
+    async with build_agent(s) as agent:
+        with tracer.start_as_current_span("ops.trace-check"):
+            tid = current_trace_id()
+            res = await run_case(agent, {"question": "가입 가능한 나이를 알려줘"})
+    otel.get_tracer_provider().force_flush()
+    async with make_http_client(auth=LF_AUTH) as c:
+        for _ in range(30):  # ingestion is async (worker -> ClickHouse)
+            await asyncio.sleep(10)
+            r = await c.get(f"{LF}/api/public/traces/{tid}")
+            if r.status_code == 200:
+                break
+    log("trace", trace_id=tid, found=r.status_code == 200, answer=res["answer"][:200])
+    if r.status_code != 200:
+        raise SystemExit(f"trace {tid} not found in Langfuse ({r.status_code})")
+
+
+async def eval_() -> None:
+    from wl.agent import build_agent
+    from wl.api import setup_observability
+    from wl.config import load_config
+    from wl.eval import run_eval
+
+    s = load_config()
+    setup_observability(s)
+    async with build_agent(s) as agent:
+        report = await run_eval(s.domain_dir, agent)
+    log("eval", score=report["score"], passed=report["passed"], total=report["total"])
+    print(json.dumps(report, ensure_ascii=False), flush=True)
+
+
+TASKS = {"migrate": migrate, "langfuse": langfuse, "trace": trace, "eval": eval_}
+
+if __name__ == "__main__":
+    names = sys.argv[1:] or ["all"]
+    if names == ["all"]:
+        names = ["migrate", "langfuse", "trace"]
+    for n in names:
+        asyncio.run(TASKS[n]())

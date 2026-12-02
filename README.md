@@ -104,7 +104,7 @@ domains/
 serving/                 wt-e5 임베딩 서버
 indexer/                 Azure Durable Functions 인덱서 (같은 단계 함수를 activity 로)
 ui/                      AG-UI 채팅 화면 (테마 토큰으로 화이트라벨)
-infra/                   Terraform (Container Apps · Foundry · AI Search · Postgres · Key Vault)
+infra/                   staging Terraform (사설망 · Container Apps · Foundry · AI Search · Postgres · Langfuse VM), bootstrap · ops 스크립트
 data/                    (gitignore) 문서 원본 · 로컬 인덱스
 ```
 
@@ -600,7 +600,7 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 | 계층 설정 (기본) | 항상 쓴다 | base.yaml ← {env}.yaml ← 환경 변수 순으로 덮어쓰기 (pydantic-settings) | 구현 · wl/config.py |
 | 환경 선택 (기본) | 배포 대상에 따라 로그 · 알림 · 모델이 달라질 때 | APP_ENV=dev | staging | prod | 구현 · APP_ENV |
 | 어댑터 레지스트리 | 설정의 문자열을 실제 클래스로 바꿀 때 | 이름 → 클래스 사전. 모든 모듈이 같은 방식 | 구현 · 모듈별 PROVIDERS 사전 |
-| 비밀 값 | 키 · 접속 문자열을 파일에 두면 안 될 때 | Azure Key Vault + Managed Identity | 구현 · Key Vault 참조 → 환경 변수 |
+| 비밀 값 | 키 · 접속 문자열을 파일에 두면 안 될 때 | Managed Identity(키 없음) + Container App secret. 회전 · 감사가 필요하면 private Key Vault 참조로 옮긴다 | 구현 · staging 은 ACA secret |
 | 기능 플래그 | 일부 사용자에게만 새 기능을 켤 때 | 설정 값 또는 Azure App Configuration | 추가 방법만 |
 
 - 시작할 때 설정을 검증해서, 빠진 값이 있으면 요청을 받기 전에 바로 실패하게 한다.
@@ -627,11 +627,11 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 
 | 구현해 둘 것 | 이럴 때 쓴다 | 기술 | 이 레포 |
 |---|---|---|---|
-| Azure Container Apps (기본) | 대부분의 프로젝트 | 리비전 배포, 스케일 규칙 | 진행 중 |
+| Azure Container Apps (기본) | 대부분의 프로젝트 | 리비전 배포, 스케일 규칙 | 구현 · infra/staging (apply 대기) |
 | AKS | 고객사 표준이 Kubernetes 일 때 | Helm 차트 | 추가 방법만 |
-| 폐쇄망 구성 | 인터넷에 노출하면 안 될 때 | VNet + Private Endpoint + 내부 전용 ingress | 추가 방법만 |
-| CI/CD (기본) | 항상 쓴다 | GitHub Actions + OIDC 로그인 (비밀 키 저장 없음) | 진행 중 |
-| 상태 확인 | 배포 직후 트래픽을 넘겨도 되는지 판단할 때 | /healthz (살아 있음), /readyz (모델 · DB 연결 확인) | 진행 중 |
+| 사설망 구성 | 데이터 · 모델은 VNet 안에 두고 화면만 공개할 때 | 단일 VNet + Private Endpoint + Entra 로그인(Easy Auth) | 구현 · infra/staging/network.tf |
+| CI/CD (기본) | 항상 쓴다 | GitHub Actions + OIDC 로그인 (비밀 키 저장 없음) | 구현 · .github/workflows/deploy-staging.yml |
+| 상태 확인 | 배포 직후 트래픽을 넘겨도 되는지 판단할 때 | /healthz (살아 있음), /readyz (모델 · DB 연결 확인) | 구현 · 0-트래픽 리비전 → /healthz → 승격 |
 
 
 ## Combinations by situation
@@ -670,12 +670,79 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 | 권한 · 감사 로그 | 부분 | 역할별 tool · 감사 로그 이벤트. 문서 ACL 필터는 추가 방법만 |
 | Logging | 구현 | structlog · 환경 프리셋 · trace_id 자동 · ERROR → 알림 |
 | Trace 전파 | 구현 | HTTP 출구 전부(공용 클라이언트) + DB(psycopg 주석) + MCP(HTTP 헤더 · stdio _meta) + 인덱서 activity carrier. 누락 검사는 로컬 테스트 |
-| Tracing · 메트릭 | 부분 | OTel span (node · llm · tool) + run.finish 메트릭 로그. 대시보드는 없음 |
+| Tracing · 메트릭 | 구현 | OTel span (node · llm · tool) → OTLP → 자체 호스팅 Langfuse(staging). trace_id 가 traceparent 와 같아 알림의 trace_id 로 바로 찾는다 |
 | 에러 알림 | 구현 | Slack 웹훅 · Telegram · 콘솔, 중복 억제, 레벨별 |
 | 평가 | 구현 | golden.jsonl 러너(포함 문자열·tool 경로·출처·interrupt·판정 모델) + 종료 코드 게이트. Ragas 는 추가 방법만 |
 | 설정 조립 | 구현 | base ← env ← agent.yaml ← 환경 변수 |
 | 캐시 · 속도 제한 · 큐 | 미구현 | 3차. 필요가 확인된 뒤에 붙인다 |
-| 배포 | 진행 중 | Dockerfile(API+UI, 임베딩) 준비. Terraform 프로비저닝은 az 로그인 대기 |
+| 배포 | 부분 | staging Terraform · GitHub Actions 작성, plan 확인. apply 는 AI Search 티어 결정 후 |
+
+## Staging (Azure)
+
+에이전트 웹과 Langfuse 화면 두 개만 인터넷에 열고, 나머지는 VNet 안에 둔다. 두 화면 모두 Entra 로그인을 거친다.
+
+```
+인터넷 → (Entra) → ca-wlagent-web-stg   에이전트 API + 채팅 UI
+       → (Entra) → ca-wlagent-lf-stg    Caddy → Langfuse VM 10.60.4.10:3000
+
+vnet-wlagent-stg 10.60.0.0/16
+  snet-aca   Container Apps (web, embed, lf, job-wlagent-ops)      NAT 출구
+  snet-pe    Private Endpoint: Foundry, AI Search, Storage blob/queue/table
+  snet-pg    Postgres Flexible B1ms (public off)
+  snet-vm    Langfuse v3 docker compose (공인 IP 없음)               NAT 출구
+  snet-func  Durable 인덱서 (Flex Consumption, VNet 통합)            NAT 출구
+```
+
+- GitHub 러너는 Azure 제어면(리소스 생성 · 리비전 교체)만 부른다. DB 마이그레이션, Langfuse 확인처럼 VNet 안에서 해야 하는 일은 ACA Job `job-wlagent-ops`(`infra/ops.py`)가 한다.
+- Key Vault 는 두지 않았다. Foundry · AI Search · Storage 는 Managed Identity 로 부르고, 남는 비밀(DB 비밀번호, Langfuse 키, Entra secret)은 Container App secret 과 VM cloud-init 으로 넣는다.
+- 트레이스는 OTLP(`/api/public/otel`)로 Langfuse VM 에 바로 보낸다. 앱 코드는 바꾸지 않았고 `OTEL_EXPORTER=otlp` 와 인증 헤더 env 만 준다. traceparent 의 trace_id 가 Langfuse trace id 와 같다.
+- AI Search 대신 Postgres pgvector 를 쓰려면 `KNOWLEDGE_STORE` 변수(Terraform `knowledge_store=pgvector`) 하나만 바꾼다. (pgvector 검색 어댑터는 아직 없다.)
+
+### 처음 한 번
+
+```bash
+infra/bootstrap.sh init <resource-group> WontaeKim89/quick_agent_poc
+# tfstate Storage(공유 키 off), CI 신원 id-wlagent-github + federated credential(environment:staging),
+# Easy Auth 용 앱 등록, GitHub secret/variable 을 만든다.
+```
+
+그리고, 첫 배포가 끝나면 Actions 요약에 나오는 redirect URI 두 개를 앱 등록에 넣는다.
+
+```bash
+infra/bootstrap.sh redirect https://ca-wlagent-web-stg.<domain>/.auth/login/aad/callback https://ca-wlagent-lf-stg.<domain>/.auth/login/aad/callback
+```
+
+### 배포 흐름 (`.github/workflows/deploy-staging.yml`)
+
+```
+push → plan job (승인 1: 시작) terraform plan 요약 + az acr build api/embed:<sha>
+     → deploy job (승인 2: apply) legacy 정리(1회) → terraform apply
+       → web 0-트래픽 리비전 → /healthz → 100% 승격 → embed 교체 → 인덱서 코드 배포
+       → ops job (마이그레이션, Langfuse 확인, trace_id 조회)
+workflow_dispatch: deploy | index | eval | destroy
+```
+
+- 승인이 두 번인 이유: CI 신원의 federated credential 이 `environment:staging` 만 받는다. 그래서 Azure 에 로그인하는 job 은 모두 승인을 거친다.
+- 레포가 public 이라 plan 은 리소스 주소와 동작만 출력한다. 값은 로그에 남기지 않는다.
+- 문서 색인: 원본 문서는 레포에 없으므로 작업 PC 에서 `infra/upload-docs.sh <rg> <dir>` 로 올리고(Storage 공용 접근을 잠깐 열었다가 닫는다), `action=index` 로 Durable 인덱서를 한 번 돌린다.
+- 골든셋: `action=eval` 이 ops job 안에서 `domains/insurance-example/golden.jsonl` 을 gpt-6-sol 로 돌린다.
+- Langfuse 로그인: init 사용자 1명만 있고 가입은 막혀 있다. 비밀번호는 `az containerapp secret show -g <rg> -n ca-wlagent-lf-stg --secret-name langfuse-admin-password`.
+
+### 한 번에 지우기
+
+모든 리소스에 `azstack-project=wlagent` 태그가 붙어 있다.
+
+```bash
+# 1) 무엇이 있는지 본다
+az resource list -g <rg> --query "[?tags.\"azstack-project\"=='wlagent'].{name:name,type:type}" -o table
+# 2) Actions → deploy-staging → Run workflow → action=destroy (승인 필요)
+# 3) 남은 것(bootstrap 으로 만든 tfstate Storage, id-wlagent-github 등)은 태그 기준으로 지운다
+az resource list -g <rg> --query "[?tags.\"azstack-project\"=='wlagent'].id" -o tsv | xargs -r az resource delete --ids
+# 4) 앱 등록은 태그가 없어서 따로 지운다
+az ad app delete --id $(az ad app list --display-name wlagent-staging-auth --query '[0].appId' -o tsv)
+```
+
+(Foundry 계정은 삭제 후 soft-delete 상태로 남는다. 같은 이름을 다시 쓰려면 `az cognitiveservices account purge` 가 필요하다.)
 
 ## Migration from the previous skeleton
 

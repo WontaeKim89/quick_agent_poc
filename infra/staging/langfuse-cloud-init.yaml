@@ -1,0 +1,61 @@
+#cloud-config
+# Langfuse v3 with the official docker compose file, pinned to a release tag.
+package_update: true
+packages: [docker.io, docker-compose-v2, curl]
+
+write_files:
+  - path: /opt/langfuse/.env
+    permissions: "0600"
+    content: |
+      NEXTAUTH_URL=${nextauth_url}
+      NEXTAUTH_SECRET=${nextauth}
+      SALT=${salt}
+      ENCRYPTION_KEY=${encryption_key}
+      TELEMETRY_ENABLED=false
+      POSTGRES_PASSWORD=${pg}
+      DATABASE_URL=postgresql://postgres:${pg}@postgres:5432/postgres
+      CLICKHOUSE_PASSWORD=${clickhouse}
+      REDIS_AUTH=${redis}
+      MINIO_ROOT_PASSWORD=${minio}
+      LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY=${minio}
+      LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY=${minio}
+      LANGFUSE_S3_BATCH_EXPORT_SECRET_ACCESS_KEY=${minio}
+      LANGFUSE_INIT_ORG_ID=wlagent
+      LANGFUSE_INIT_ORG_NAME=wlagent
+      LANGFUSE_INIT_PROJECT_ID=wlagent-staging
+      LANGFUSE_INIT_PROJECT_NAME=wlagent-staging
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY=${pk}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY=${sk}
+      LANGFUSE_INIT_USER_EMAIL=${admin_email}
+      LANGFUSE_INIT_USER_NAME=admin
+      LANGFUSE_INIT_USER_PASSWORD=${admin_password}
+  # The official file does not pass AUTH_DISABLE_SIGNUP through; add it here.
+  - path: /opt/langfuse/docker-compose.override.yml
+    content: |
+      services:
+        langfuse-web:
+          environment:
+            AUTH_DISABLE_SIGNUP: "true"
+  # 30-day retention: ClickHouse TTL on the trace tables + MinIO expiry on raw events.
+  - path: /opt/langfuse/retention.sh
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      cd /opt/langfuse && set -a && . ./.env && set +a
+      for i in $(seq 1 60); do
+        docker compose exec -T clickhouse clickhouse-client --user clickhouse --password "$CLICKHOUSE_PASSWORD" \
+          -q "EXISTS TABLE observations" 2>/dev/null | grep -q 1 && break
+        sleep 10
+      done
+      ch() { docker compose exec -T clickhouse clickhouse-client --user clickhouse --password "$CLICKHOUSE_PASSWORD" -q "$1"; }
+      ch "ALTER TABLE traces MODIFY TTL toDate(timestamp) + INTERVAL 30 DAY"
+      ch "ALTER TABLE observations MODIFY TTL toDate(start_time) + INTERVAL 30 DAY"
+      ch "ALTER TABLE scores MODIFY TTL toDate(timestamp) + INTERVAL 30 DAY"
+      docker compose exec -T minio mc alias set local http://localhost:9000 minio "$MINIO_ROOT_PASSWORD"
+      docker compose exec -T minio mc ilm rule add --expire-days 30 local/langfuse
+
+runcmd:
+  - systemctl enable --now docker
+  - curl -fsSL -o /opt/langfuse/docker-compose.yml https://raw.githubusercontent.com/langfuse/langfuse/${version}/docker-compose.yml
+  - cd /opt/langfuse && docker compose up -d
+  - /opt/langfuse/retention.sh > /var/log/langfuse-retention.log 2>&1

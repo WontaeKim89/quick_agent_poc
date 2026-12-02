@@ -15,6 +15,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY wl/ wl/
 COPY config/ config/
 COPY domains/ domains/
+COPY infra/ops.py ops.py
 RUN uv sync --frozen --no-dev
 COPY --from=ui /ui/dist ui/dist
 EXPOSE 8000
