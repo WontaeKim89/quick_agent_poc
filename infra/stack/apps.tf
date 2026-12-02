@@ -151,7 +151,7 @@ resource "azurerm_container_app" "svc" {
 # access.mode=entra — Container Apps 내장 인증(Easy Auth). 앱 등록은 사람이 미리 만들고 client id 만 받는다.
 # redirect URI 추가는 up.sh 가 하고 ledger 에 남긴다(삭제 때 원복).
 resource "azapi_resource" "auth" {
-  for_each  = local.access_mode == "entra" ? { for k, v in local.services : k => v if try(v.ingress, "external") == "external" } : {}
+  for_each  = { for k, v in local.services : k => v if local.access_mode == "entra" && try(v.ingress, "external") == "external" }
   type      = "Microsoft.App/containerApps/authConfigs@2024-03-01"
   name      = "current"
   parent_id = azurerm_container_app.svc[each.key].id
