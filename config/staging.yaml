@@ -14,5 +14,5 @@ observability:
       - {type: telegram, token: "${TELEGRAM_TOKEN:-}", chat_id: "${TELEGRAM_CHAT_ID:-}", min_level: ERROR}
 
 api:
-  auth: api_key
+  auth: ${API_AUTH:-api_key}     # staging behind an IP allowlist may set API_AUTH=none (UI sends no key)
   api_keys: ["${API_KEY:-}"]

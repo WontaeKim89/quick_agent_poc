@@ -65,3 +65,15 @@ dist/
 !*.tfvars.example
 .pytest_cache/
 *.tsbuildinfo
+
+# azstack
+**/.terraform/
+*.tfstate
+*.tfstate.*
+**/tfplan
+**/plan.json
+.terraform.lock.hcl
+.azstack/state-backups/
+.azstack/*.md
+.azstack/
+indexer/indexer.zip

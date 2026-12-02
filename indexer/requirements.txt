@@ -13,3 +13,4 @@ structlog>=25.0
 jinja2>=3.1
 opentelemetry-sdk>=1.30
 langchain-core>=1.0
+aiohttp>=3.10                 # azure.identity.aio transport
