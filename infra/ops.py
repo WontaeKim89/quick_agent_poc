@@ -7,7 +7,7 @@ Storage or Langfuse (all private) runs here.
     python ops.py migrate          checkpointer/store tables
     python ops.py langfuse         Langfuse health + project keys valid
     python ops.py trace            one agent turn, then find its trace_id in Langfuse
-    python ops.py eval             golden set of the current AGENT domain (JSON report on stdout)
+    python ops.py eval [domains/x ...]  golden set per domain, one JSON line per case (TTFT, latency, tokens)
 
 Env: the app env + LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY.
 The indexer run is triggered by the workflow itself (function inbound allows the runner IP briefly).
@@ -80,24 +80,40 @@ async def trace() -> None:
         raise SystemExit(f"trace {tid} not found in Langfuse ({r.status_code})")
 
 
-async def eval_() -> None:
+async def eval_(domain: str = "") -> None:
+    """Golden set; one log line per case (answer, checks, TTFT, latency, tokens) + a summary line."""
+    import subprocess
+
     from wl.agent import build_agent
     from wl.api import setup_observability
     from wl.config import load_config
     from wl.eval import run_eval
 
-    s = load_config()
+    s = load_config(agent=domain or None)
     setup_observability(s)
-    async with build_agent(s) as agent:
-        report = await run_eval(s.domain_dir, agent)
-    log("eval", score=report["score"], passed=report["passed"], total=report["total"])
-    print(json.dumps(report, ensure_ascii=False), flush=True)
+    mcp = None
+    if (s.domain_dir / "mcp_server.py").exists():  # example domains ship their MCP server
+        mcp = subprocess.Popen([sys.executable, str(s.domain_dir / "mcp_server.py")])
+        await asyncio.sleep(5)
+    try:
+        async with build_agent(s) as agent:
+            report = await run_eval(s.domain_dir, agent)
+    finally:
+        if mcp:
+            mcp.terminate()
+    for r in report["results"]:
+        log("eval.case", domain=report["domain"], **r)
+    log("eval", domain=report["domain"], score=report["score"], passed=report["passed"], total=report["total"])
 
 
 TASKS = {"migrate": migrate, "langfuse": langfuse, "trace": trace, "eval": eval_}
 
 if __name__ == "__main__":
     names = sys.argv[1:] or ["all"]
+    if names[0] == "eval":  # eval [domains/<name> ...]
+        for d in names[1:] or [""]:
+            asyncio.run(eval_(d))
+        sys.exit(0)
     if names == ["all"]:
         names = ["migrate", "langfuse", "trace"]
     for n in names:

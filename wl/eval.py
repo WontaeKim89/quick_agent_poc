@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import json
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -39,8 +40,11 @@ async def run_case(agent, case: dict) -> dict:
         forwarded_props={},
     )
     text, tools, sources, outcome = "", [], [], None
+    t0, ttft_ms, usage = time.perf_counter(), None, {}
     async for ev in run_events(agent, inp):
         if ev.type == ag.EventType.TEXT_MESSAGE_CONTENT:
+            if ttft_ms is None:
+                ttft_ms = round((time.perf_counter() - t0) * 1000)
             text += ev.delta
         elif ev.type == ag.EventType.TOOL_CALL_START:
             tools.append(ev.tool_call_name)
@@ -48,8 +52,12 @@ async def run_case(agent, case: dict) -> dict:
             sources = ev.snapshot.get("sources", [])
         elif ev.type == ag.EventType.RUN_FINISHED:
             outcome = ev.outcome.type if ev.outcome else "success"
+            for u in getattr(ev, "usage", None) or []:
+                usage["input_tokens"] = usage.get("input_tokens", 0) + (u.input_tokens or 0)
+                usage["output_tokens"] = usage.get("output_tokens", 0) + (u.output_tokens or 0)
         elif ev.type == ag.EventType.RUN_ERROR:
             outcome = "error"
+    total_ms = round((time.perf_counter() - t0) * 1000)
 
     checks: dict[str, bool] = {}
     if want := case.get("expect_contains"):
@@ -75,6 +83,10 @@ async def run_case(agent, case: dict) -> dict:
         "tools": tools,
         "sources": [s.get("id") for s in sources],
         "answer": text,
+        # measured at the client side of the event stream: TTFT = first answer token
+        "ttft_ms": ttft_ms,
+        "total_ms": total_ms,
+        **usage,
     }
 
 

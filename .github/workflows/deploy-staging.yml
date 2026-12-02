@@ -214,11 +214,11 @@ jobs:
           JOB=$(jq -r .ops_job names.json 2>/dev/null || echo job-wlagent-ops)
           ACR=$(az acr list -g "$RG" --query "[?tags.\"azstack-project\"=='wlagent'].name | [0]" -o tsv)
           if [ "$ACTION" = eval ]; then
-            TASK="eval"  # golden set against whatever image is deployed
-            az containerapp job update -g "$RG" -n "$JOB" --args "$TASK" -o none
+            TASK="eval"  # golden sets against whatever image is deployed
+            az containerapp job update -g "$RG" -n "$JOB" --args eval domains/insurance-example domains/bank-faq -o none
           else
             TASK="all"
-            az containerapp job update -g "$RG" -n "$JOB" --image "$ACR.azurecr.io/wlagent/api:$TAG" --args "$TASK" -o none
+            az containerapp job update -g "$RG" -n "$JOB" --image "$ACR.azurecr.io/wlagent/api:$TAG" --args all -o none
           fi
           EXE=$(az containerapp job start -g "$RG" -n "$JOB" --query name -o tsv)
           for i in $(seq 1 120); do
