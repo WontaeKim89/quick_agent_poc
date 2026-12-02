@@ -48,7 +48,7 @@ locals {
   exposure = try(local.s.network.exposure, "saas")
   closed   = local.exposure == "closed"
   # hybrid·closed 는 데이터·비밀·AI 를 반드시 사설망으로. saas 는 network.mode 로 고른다.
-  private   = local.exposure != "saas" || try(local.s.network.mode, "public") == "private"
+  private = local.exposure != "saas" || try(local.s.network.mode, "public") == "private"
   data_kind = try(local.s.data.kind, "none")
 
   access_mode = try(local.s.access.mode, "ip-allowlist")

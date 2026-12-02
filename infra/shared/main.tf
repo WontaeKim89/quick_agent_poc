@@ -7,9 +7,9 @@ terraform {
 }
 
 locals {
-  s      = yamldecode(file("${path.root}/../../.azstack/stack.yaml"))
-  p      = local.s.project
-  tags   = { "azstack-project" = local.p, "azstack-env" = "shared", "managed-by" = "azstack" }
+  s    = yamldecode(file("${path.root}/../../.azstack/stack.yaml"))
+  p    = local.s.project
+  tags = { "azstack-project" = local.p, "azstack-env" = "shared", "managed-by" = "azstack" }
   acr_rg = try(local.s.acr.resource_group, local.s.resource_group.name)
   repo   = try(local.s.ci.github_repo, "")
 }
