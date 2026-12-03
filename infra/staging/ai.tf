@@ -28,7 +28,10 @@ resource "azurerm_cognitive_account" "ai" {
   }
 }
 
+# chat_deployment=false skips only the model deployment (GlobalStandard quota exhausted in every
+# region for this subscription on 2026-12-03); the app keeps pointing at the deployment name.
 resource "azurerm_cognitive_deployment" "chat" {
+  count                = var.chat_deployment ? 1 : 0
   name                 = "gpt-6-sol"
   cognitive_account_id = azurerm_cognitive_account.ai.id
 

@@ -24,7 +24,7 @@ resource "azurerm_postgresql_flexible_server" "pg" {
   resource_group_name           = local.rg
   location                      = local.loc
   version                       = "16"
-  sku_name                      = "B_Standard_B1ms"
+  sku_name                      = var.pg_sku
   storage_mb                    = 32768
   backup_retention_days         = 7
   administrator_login           = "azadmin"

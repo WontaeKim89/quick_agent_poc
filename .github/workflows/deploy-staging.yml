@@ -50,6 +50,8 @@ env:
   TF_VAR_entra_client_id: ${{ vars.ENTRA_CLIENT_ID }}
   TF_VAR_knowledge_store: ${{ vars.KNOWLEDGE_STORE || 'ai_search' }}
   TF_VAR_ai_location: ${{ vars.AI_LOCATION || 'koreacentral' }}
+  TF_VAR_chat_deployment: ${{ vars.CHAT_DEPLOYMENT || 'true' }}
+  TF_VAR_pg_sku: ${{ vars.PG_SKU || 'B_Standard_B1ms' }}
   TF_VAR_langfuse_admin_email: ${{ vars.LANGFUSE_ADMIN_EMAIL || 'admin@example.com' }}
   TFDIR: infra/staging
 
@@ -220,7 +222,10 @@ jobs:
             az containerapp job update -g "$RG" -n "$JOB" --args eval domains/insurance-example domains/bank-faq -o none
           else
             TASK="all"
-            az containerapp job update -g "$RG" -n "$JOB" --image "$ACR.azurecr.io/wlagent/api:$TAG" --args all -o none
+            # Without the model deployment the trace check (one agent turn) cannot run.
+            ARGS="all"; [ "${{ vars.CHAT_DEPLOYMENT }}" = false ] && ARGS="migrate langfuse"
+            # shellcheck disable=SC2086
+            az containerapp job update -g "$RG" -n "$JOB" --image "$ACR.azurecr.io/wlagent/api:$TAG" --args $ARGS -o none
           fi
           EXE=$(az containerapp job start -g "$RG" -n "$JOB" --query name -o tsv)
           for i in $(seq 1 120); do

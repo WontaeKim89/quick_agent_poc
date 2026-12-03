@@ -43,6 +43,18 @@ variable "ai_location" {
   default     = "koreacentral"
 }
 
+variable "chat_deployment" {
+  description = "Create the gpt-6-sol deployment. false while the subscription has no GlobalStandard quota."
+  type        = bool
+  default     = true
+}
+
+variable "pg_sku" {
+  description = "B_Standard_B1ms; B_Standard_B2s when B1ms hits SkuNotAvailable (regional capacity)."
+  type        = string
+  default     = "B_Standard_B1ms"
+}
+
 variable "knowledge_store" {
   description = "ai_search (Azure AI Search Basic + PE) | pgvector (reuse the app Postgres, no Search)"
   type        = string

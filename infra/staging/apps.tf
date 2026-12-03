@@ -24,7 +24,7 @@ locals {
     EMBEDDING_BASE_URL       = "http://ca-${local.p}-embed-${local.e}/v1"
     AZURE_CLIENT_ID          = azurerm_user_assigned_identity.app.client_id
     AZURE_OPENAI_ENDPOINT    = "https://${azurerm_cognitive_account.ai.custom_subdomain_name}.openai.azure.com/"
-    AZURE_AI_DEPLOYMENT_CHAT = azurerm_cognitive_deployment.chat.name
+    AZURE_AI_DEPLOYMENT_CHAT = "gpt-6-sol"
   })
   app_secrets = merge(
     {
