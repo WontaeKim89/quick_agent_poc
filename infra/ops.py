@@ -100,18 +100,32 @@ async def search_probe(s) -> None:
     from wl.embedding import build_embedder
     from wl.knowledge.stores import build_store
 
+    import time
+
+    embedder = build_embedder(s.embedding)
     for src in s.knowledge.get("sources", []):
+        step, t0 = "embed", time.perf_counter()
         try:
-            store = build_store(dict(src), build_embedder(s.embedding))
-            docs = await store.retrieve("보장 내용", k=3)
+            await embedder.embed_query("보장 내용")  # timed on its own: the embed app may be cold
+            t_embed = round((time.perf_counter() - t0) * 1000)
+            step, t0 = "search", time.perf_counter()
+            docs = await build_store(dict(src), embedder).retrieve("보장 내용", k=3)
             log(
                 "search.probe",
                 source=src["name"],
+                embed_ms=t_embed,
+                search_ms=round((time.perf_counter() - t0) * 1000),
                 hits=len(docs),
                 top=[round(d.score, 3) for d in docs],
             )
         except Exception as e:  # noqa: BLE001 - report, do not stop the eval
-            log("search.probe", source=src["name"], error=repr(e)[:800])
+            log(
+                "search.probe",
+                source=src["name"],
+                step=step,
+                ms=round((time.perf_counter() - t0) * 1000),
+                error=repr(e)[:800],
+            )
 
 
 async def eval_(domain: str = "") -> None:

@@ -22,6 +22,7 @@ locals {
     KNOWLEDGE_STORE          = local.knowledge_env
     AZURE_SEARCH_ENDPOINT    = local.search_endpoint
     EMBEDDING_BASE_URL       = "http://ca-${local.p}-embed-${local.e}/v1"
+    EMBEDDING_TIMEOUT        = "120" # the embed app scales from zero; the first call loads the model
     AZURE_CLIENT_ID          = azurerm_user_assigned_identity.app.client_id
     AZURE_OPENAI_ENDPOINT    = "https://${azurerm_cognitive_account.ai.custom_subdomain_name}.openai.azure.com/"
     AZURE_AI_DEPLOYMENT_CHAT = "gpt-6-sol"
