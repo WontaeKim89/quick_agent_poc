@@ -50,7 +50,13 @@ async def langfuse() -> None:
             await asyncio.sleep(10)
         r = await c.get(f"{LF}/api/public/projects")
         r.raise_for_status()
-    log("langfuse", ok=True, projects=[p["name"] for p in r.json()["data"]])
+        projects = r.json()["data"]
+        # Framing/cookie headers as Langfuse serves them (read-only; for embedding decisions)
+        keep = ("x-frame-options", "content-security-policy", "set-cookie", "location", "server", "via")
+        for path in ["/", f"/project/{projects[0]['id']}/traces/x"]:
+            h = (await c.get(f"{LF}{path}", follow_redirects=False)).headers
+            log("langfuse.headers", path=path, **{k: h.get_list(k) for k in keep if k in h})
+    log("langfuse", ok=True, projects=[p["name"] for p in projects], ids=[p["id"] for p in projects])
 
 
 async def trace() -> None:

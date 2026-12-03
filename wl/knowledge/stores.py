@@ -142,7 +142,8 @@ class AzureAISearchStore:
         semantic_config: str | None = None,
     ):
         self.embedder, self.endpoint = embedder, endpoint.rstrip("/")
-        self.index = f"{index}__{embedder.model_id}".lower().replace("_", "-")
+        # Azure index names: lowercase letters, digits, single dashes (no "--", no leading/trailing dash)
+        self.index = re.sub(r"[^a-z0-9]+", "-", f"{index}-{embedder.model_id}".lower()).strip("-")
         self.semantic_config = semantic_config
         self._api_key = api_key
 
@@ -216,8 +217,10 @@ class AzureAISearchStore:
                 {
                     "name": "metadata",
                     "type": "Edm.ComplexType",
+                    # a complex field needs at least one sub-field, even when chunks carry no metadata
                     "fields": [
-                        {"name": m, "type": "Edm.String", "filterable": True} for m in meta_keys
+                        {"name": m, "type": "Edm.String", "filterable": True}
+                        for m in (meta_keys or ["tag"])
                     ],
                 },
                 {
@@ -252,7 +255,7 @@ class AzureAISearchStore:
                 f"{self.endpoint}/indexes/{self.index}?api-version={self.API}",
                 json=self._schema(meta_keys),
             )
-            r.raise_for_status()
+            _check(r)
             docs = [
                 {
                     "@search.action": "mergeOrUpload",
@@ -267,8 +270,14 @@ class AzureAISearchStore:
                     f"{self.endpoint}/indexes/{self.index}/docs/index?api-version={self.API}",
                     json={"value": docs[i : i + 500]},
                 )
-                r.raise_for_status()
+                _check(r)
         return len(chunks)
+
+
+def _check(r) -> None:
+    """raise_for_status, but keep the service's error message (Azure explains the 400 in the body)."""
+    if r.is_error:
+        raise RuntimeError(f"{r.request.method} {r.request.url.path} -> {r.status_code}: {r.text[:500]}")
 
 
 STORES = {"local": LocalHybridStore, "azure_ai_search": AzureAISearchStore}
