@@ -714,6 +714,8 @@ vnet-wlagent-stg 10.60.0.0/16
 5. 문서를 올리고 색인한다: `infra/upload-docs.sh <rg> <문서 폴더>` → `action=index`.
 6. 골든셋: `action=eval`.
 
+인프라를 바꾸기 전에는 `AI_LOCATION=... CHAT_SKU=... infra/preflight.sh <rg>` 로 리전·SKU 가용성, 모델 쿼터, Policy 허용 SKU·리전, 예약된 이름을 먼저 본다(약 2분, 실패가 있으면 push 하지 않는다).
+
 ### 배포 흐름 (`.github/workflows/deploy-staging.yml`)
 
 ```
@@ -725,7 +727,8 @@ workflow_dispatch: deploy | index | eval | destroy
 ```
 
 - 승인이 두 번인 이유: CI 신원의 federated credential 이 `environment:staging` 만 받는다. 그래서 Azure 에 로그인하는 job 은 모두 승인을 거친다.
-- 레포가 public 이라 plan 은 리소스 주소와 동작만 출력한다. 값은 로그에 남기지 않는다.
+- 레포가 public 이라 plan 은 리소스 주소와 동작(바뀌는 속성 이름까지)만 출력한다. 값은 로그에 남기지 않는다.
+- 이미지 태그는 그 이미지 소스를 마지막으로 바꾼 커밋이다. ACR 에 이미 있으면 빌드하지 않고, 앱이 이미 그 이미지면 롤아웃도 건너뛴다. infra 만 바뀐 run 은 빌드 0회다.
 - 문서 색인: 원본 문서는 레포에 없으므로 작업 PC 에서 `infra/upload-docs.sh <rg> <dir>` 로 올리고(Storage 공용 접근을 잠깐 열었다가 닫는다), `action=index` 로 Durable 인덱서를 한 번 돌린다.
 - 골든셋: `action=eval` 이 ops job 안에서 `domains/insurance-example/golden.jsonl` 을 gpt-6-sol 로 돌린다.
 - Langfuse 로그인: init 사용자 1명만 있고 가입은 막혀 있다. 비밀번호는 `az containerapp secret show -g <rg> -n ca-wlagent-lf-stg --secret-name langfuse-admin-password`.

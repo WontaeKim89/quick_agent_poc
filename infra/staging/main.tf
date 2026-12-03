@@ -82,6 +82,11 @@ variable "knowledge_store" {
   }
 }
 
+variable "embed_image_tag" {
+  type    = string
+  default = ""
+}
+
 variable "image_tag" {
   description = "Image tag used when an app is first created. Later rollouts are done by the workflow (az containerapp update)."
   type        = string

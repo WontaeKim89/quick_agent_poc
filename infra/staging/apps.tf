@@ -108,7 +108,7 @@ resource "azurerm_container_app" "svc" {
 
     container {
       name    = each.key
-      image   = each.key == "lf" ? "docker.io/library/caddy:2" : (var.image_tag == "" ? "mcr.microsoft.com/k8se/quickstart:latest" : "${local.acr}/${local.p}/${each.value.image}:${var.image_tag}")
+      image   = each.key == "lf" ? "docker.io/library/caddy:2" : (var.image_tag == "" ? "mcr.microsoft.com/k8se/quickstart:latest" : "${local.acr}/${local.p}/${each.value.image}:${each.key == "embed" ? var.embed_image_tag : var.image_tag}")
       command = each.key == "lf" ? ["caddy", "reverse-proxy", "--from", ":8080", "--to", "${local.langfuse_ip}:3000"] : null
       cpu     = each.value.cpu
       memory  = each.value.memory

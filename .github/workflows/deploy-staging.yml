@@ -38,7 +38,6 @@ concurrency:
 env:
   ACTION: ${{ inputs.action || 'deploy' }}
   RG: ${{ vars.AZURE_RG }}
-  TAG: ${{ github.sha }}
   ARM_USE_OIDC: "true"
   ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
   ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
@@ -46,7 +45,6 @@ env:
   TF_IN_AUTOMATION: "1"
   TF_INPUT: "0"
   TF_VAR_resource_group: ${{ vars.AZURE_RG }}
-  TF_VAR_image_tag: ${{ github.sha }}
   TF_VAR_entra_client_id: ${{ vars.ENTRA_CLIENT_ID }}
   TF_VAR_knowledge_store: ${{ vars.KNOWLEDGE_STORE || 'ai_search' }}
   TF_VAR_ai_location: ${{ vars.AI_LOCATION || 'koreacentral' }}
@@ -66,6 +64,16 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      # Image tags = last commit that touched each image's sources, so infra-only runs build nothing.
+      - name: Source tags
+        run: &src_tags |
+          API_TAG=$(git log -1 --format=%h -- Dockerfile pyproject.toml uv.lock README.md wl config domains ui infra/ops.py)
+          EMBED_TAG=$(git log -1 --format=%h -- serving)
+          IX_TAG=$(git log -1 --format=%h -- indexer wl config domains)
+          { echo "API_TAG=$API_TAG"; echo "EMBED_TAG=$EMBED_TAG"; echo "IX_TAG=$IX_TAG"
+            echo "TF_VAR_image_tag=$API_TAG"; echo "TF_VAR_embed_image_tag=$EMBED_TAG"; } >> "$GITHUB_ENV"
+          echo "api=$API_TAG embed=$EMBED_TAG indexer=$IX_TAG"
       - uses: hashicorp/setup-terraform@v3
         with: { terraform_version: 1.14.4, terraform_wrapper: false }
       - uses: azure/login@v2
@@ -106,10 +114,15 @@ jobs:
         if: env.ACTION != 'destroy'
         run: |
           ACR=$(az acr list -g "$RG" --query "[?tags.\"azstack-project\"=='wlagent'].name | [0]" -o tsv)
-          az acr build -r "$ACR" -t "wlagent/api:$TAG" -f Dockerfile . -o none &
-          A=$!
-          az acr build -r "$ACR" -t "wlagent/embed:$TAG" -f serving/Dockerfile . -o none &
-          B=$!
+          build() { # <repo> <tag> <dockerfile>: skip when ACR already has the tag
+            if az acr repository show -n "$ACR" --image "wlagent/$1:$2" -o none 2>/dev/null; then
+              echo "wlagent/$1:$2 exists, skip build"
+            else
+              az acr build -r "$ACR" -t "wlagent/$1:$2" -f "$3" . -o none
+            fi
+          }
+          build api "$API_TAG" Dockerfile & A=$!
+          build embed "$EMBED_TAG" serving/Dockerfile & B=$!
           wait $A && wait $B
 
       - name: Close tfstate firewall
@@ -124,6 +137,9 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Source tags
+        run: *src_tags
       - uses: hashicorp/setup-terraform@v3
         with: { terraform_version: 1.14.4, terraform_wrapper: false }
       - uses: azure/login@v2
@@ -179,10 +195,14 @@ jobs:
         if: env.ACTION == 'deploy'
         run: |
           WEB=$(jq -r .web names.json); ACR=$(jq -r .acr names.json)
+          IMG="$ACR.azurecr.io/wlagent/api:$API_TAG"
+          if [ "$(az containerapp show -g "$RG" -n "$WEB" --query 'properties.template.containers[0].image' -o tsv)" = "$IMG" ]; then
+            echo "web already on $IMG, skip rollout"; exit 0
+          fi
           SUFFIX="r${{ github.run_number }}-${{ github.run_attempt }}"
           CUR=$(az containerapp revision list -g "$RG" -n "$WEB" --query "[?properties.trafficWeight > \`0\`].name | [0]" -o tsv)
           az containerapp ingress traffic set -g "$RG" -n "$WEB" --revision-weight "$CUR=100" -o none
-          az containerapp update -g "$RG" -n "$WEB" --image "$ACR.azurecr.io/wlagent/api:$TAG" --revision-suffix "$SUFFIX" -o none
+          az containerapp update -g "$RG" -n "$WEB" --image "$IMG" --revision-suffix "$SUFFIX" -o none
           NEW="$WEB--$SUFFIX"
           FQDN=$(az containerapp revision show -g "$RG" -n "$WEB" --revision "$NEW" --query properties.fqdn -o tsv)
           for i in $(seq 1 40); do
@@ -201,16 +221,21 @@ jobs:
       - name: Roll out embed
         if: env.ACTION == 'deploy'
         run: |
-          az containerapp update -g "$RG" -n "$(jq -r .embed names.json)" \
-            --image "$(jq -r .acr names.json).azurecr.io/wlagent/embed:$TAG" -o none
+          APP=$(jq -r .embed names.json); IMG="$(jq -r .acr names.json).azurecr.io/wlagent/embed:$EMBED_TAG"
+          [ "$(az containerapp show -g "$RG" -n "$APP" --query 'properties.template.containers[0].image' -o tsv)" = "$IMG" ] \
+            && { echo "embed already on $IMG"; exit 0; }
+          az containerapp update -g "$RG" -n "$APP" --image "$IMG" -o none
 
       - uses: astral-sh/setup-uv@v6
         if: env.ACTION == 'deploy'
       - name: Deploy indexer code
         if: env.ACTION == 'deploy'
         run: |
-          make -C indexer zip
           FUNC=$(jq -r .function_app names.json); IP=$(curl -s https://api.ipify.org)
+          if [ "$(az functionapp config appsettings list -g "$RG" -n "$FUNC" --query "[?name=='INDEXER_SRC'].value | [0]" -o tsv)" = "$IX_TAG" ]; then
+            echo "indexer already at $IX_TAG, skip"; exit 0
+          fi
+          make -C indexer zip
           az functionapp config access-restriction add -g "$RG" -n "$FUNC" --rule-name runner \
             --action Allow --ip-address "$IP/32" --priority 200 --scm-site true -o none
           trap 'az functionapp config access-restriction remove -g "$RG" -n "$FUNC" --rule-name runner --scm-site true -o none' EXIT
@@ -218,6 +243,7 @@ jobs:
           # is off). It shadows the identity settings (AzureWebJobsStorage__*), so the host fails. Drop it.
           az functionapp config appsettings delete -g "$RG" -n "$FUNC" --setting-names AzureWebJobsStorage -o none
           az functionapp deployment source config-zip -g "$RG" -n "$FUNC" --src indexer/indexer.zip -o none
+          az functionapp config appsettings set -g "$RG" -n "$FUNC" --settings "INDEXER_SRC=$IX_TAG" -o none
 
       - name: Run ops job (migrate, Langfuse check, trace lookup)
         if: env.ACTION == 'deploy'
@@ -232,7 +258,7 @@ jobs:
             # Without the model deployment the trace check (one agent turn) cannot run.
             ARGS="all"; [ "${{ vars.CHAT_DEPLOYMENT }}" = false ] && ARGS="migrate langfuse"
             # shellcheck disable=SC2086
-            az containerapp job update -g "$RG" -n "$JOB" --image "$ACR.azurecr.io/wlagent/api:$TAG" --args $ARGS -o none
+            az containerapp job update -g "$RG" -n "$JOB" --image "$ACR.azurecr.io/wlagent/api:$API_TAG" --args $ARGS -o none
           fi
           EXE=$(az containerapp job start -g "$RG" -n "$JOB" --query name -o tsv)
           for i in $(seq 1 120); do

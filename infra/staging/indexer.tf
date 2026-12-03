@@ -63,7 +63,7 @@ resource "azurerm_function_app_flex_consumption" "ix" {
   # key is off). It shadows the identity settings above and the host fails, so it is removed after
   # create by the workflow and ignored here.
   lifecycle {
-    ignore_changes = [app_settings["AzureWebJobsStorage"]]
+    ignore_changes = [app_settings["AzureWebJobsStorage"], app_settings["INDEXER_SRC"]] # INDEXER_SRC: deployed code version, set by the workflow
   }
 
   depends_on = [azurerm_role_assignment.ix_storage, azurerm_private_endpoint.pe, azurerm_subnet_nat_gateway_association.nat]
