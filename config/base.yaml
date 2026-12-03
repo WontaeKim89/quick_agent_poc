@@ -17,6 +17,9 @@ llm:
       endpoint: ${AZURE_OPENAI_ENDPOINT:-}
       deployment: ${AZURE_AI_DEPLOYMENT_CHAT:-gpt-6-sol}
       api_key: ${AZURE_OPENAI_API_KEY:-}  # empty -> Managed Identity (AZURE_CLIENT_ID) / az login
+      # gpt-6-sol on /chat/completions rejects tools unless reasoning_effort is "none"
+      # (the alternative is the Responses API). Raise it only for tool-free roles.
+      params: {reasoning_effort: "${LLM_REASONING_EFFORT:-none}"}
     local:                # any OpenAI-compatible server (vLLM, LiteLLM)
       provider: openai_compat
       base_url: ${LOCAL_LLM_BASE_URL:-http://localhost:8081/v1}

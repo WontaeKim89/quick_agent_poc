@@ -88,8 +88,9 @@ resource "azurerm_linux_virtual_machine" "lf" {
   }))
 
   # Changing custom_data would rebuild the VM and lose traces; edit via run-command instead.
+  # identity: subscription policy (Guest Configuration) attaches a system-assigned identity.
   lifecycle {
-    ignore_changes = [custom_data]
+    ignore_changes = [custom_data, identity]
   }
 
   depends_on = [azurerm_subnet_nat_gateway_association.nat]

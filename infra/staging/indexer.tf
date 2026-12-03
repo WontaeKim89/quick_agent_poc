@@ -59,5 +59,12 @@ resource "azurerm_function_app_flex_consumption" "ix" {
     }
   }
 
+  # The provider writes AzureWebJobsStorage as a connection string with an empty AccountKey (shared
+  # key is off). It shadows the identity settings above and the host fails, so it is removed after
+  # create by the workflow and ignored here.
+  lifecycle {
+    ignore_changes = [app_settings["AzureWebJobsStorage"]]
+  }
+
   depends_on = [azurerm_role_assignment.ix_storage, azurerm_private_endpoint.pe, azurerm_subnet_nat_gateway_association.nat]
 }

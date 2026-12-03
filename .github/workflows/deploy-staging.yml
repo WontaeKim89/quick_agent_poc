@@ -96,7 +96,8 @@ jobs:
           # Public repo: print actions and addresses only, never attribute values.
           terraform -chdir=$TFDIR show -json tfplan | jq -r '
             [.resource_changes[] | select(.change.actions != ["no-op"] or .change.importing)
-             | "\(.change.actions | join("+"))\(if .change.importing then " (import)" else "" end)  \(.address)"] as $rows
+             | "\(.change.actions | join("+"))\(if .change.importing then " (import)" else "" end)  \(.address)"
+               + (if .change.actions == ["update"] then "  [" + ([.change.before as $b | .change.after | to_entries[] | select(.value != $b[.key]) | .key] | join(",")) + "]" else "" end)] as $rows
             | "### terraform plan\n\n```\n" + ($rows | join("\n")) + "\n```\n"
               + ([.resource_changes[] | .change.actions | join("+")] | group_by(.) | map("\(.[0]): \(length)") | join(" · "))
           ' | tee -a "$GITHUB_STEP_SUMMARY"
