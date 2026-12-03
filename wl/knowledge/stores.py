@@ -133,6 +133,7 @@ class AzureAISearchStore:
     """
 
     API = "2024-07-01"
+    RRF_MAX = 2 / 61  # Azure hybrid search fuses two ranked lists with k=60
 
     def __init__(
         self,
@@ -196,7 +197,9 @@ class AzureAISearchStore:
             Doc(
                 id=d["id"],
                 text=d["text"],
-                score=d["@search.score"],
+                # hybrid results carry an RRF score (at most 2/61 ~ 0.033); scale it to 0..1 so
+                # min_score in agent.yaml means the same thing for every store
+                score=round(min(d["@search.score"] / self.RRF_MAX, 1.0), 4),
                 title=d.get("title", ""),
                 page=d.get("page"),
                 uri=d.get("uri", ""),
