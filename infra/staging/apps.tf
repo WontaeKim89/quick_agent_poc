@@ -145,12 +145,14 @@ resource "azurerm_container_app" "svc" {
       percentage      = 100
     }
 
+    # embed: the indexer comes in through the NAT IP; web and the ops job call it inside the
+    # environment, so their source is the Container Apps subnet.
     dynamic "ip_security_restriction" {
-      for_each = each.key == "embed" ? [azurerm_public_ip.nat.ip_address] : []
+      for_each = each.key == "embed" ? { nat = "${azurerm_public_ip.nat.ip_address}/32", aca = local.snet.aca } : {}
       content {
-        name             = "nat"
+        name             = ip_security_restriction.key
         action           = "Allow"
-        ip_address_range = "${ip_security_restriction.value}/32"
+        ip_address_range = ip_security_restriction.value
       }
     }
   }
