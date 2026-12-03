@@ -49,15 +49,27 @@ variable "chat_deployment" {
   default     = true
 }
 
+variable "chat_sku" {
+  description = "Pay-as-you-go deployment type: GlobalStandard | DataZoneStandard | Standard. No provisioned (PTU) SKUs."
+  type        = string
+  default     = "GlobalStandard"
+}
+
+variable "chat_capacity" {
+  description = "Thousands of tokens per minute."
+  type        = number
+  default     = 50
+}
+
 variable "pg_sku" {
   description = "B_Standard_B1ms; B_Standard_B2s when B1ms hits SkuNotAvailable (regional capacity)."
   type        = string
   default     = "B_Standard_B1ms"
 }
 
-variable "pg_zone" {
+variable "pg_location" {
   type    = string
-  default = "1"
+  default = "japaneast"
 }
 
 variable "knowledge_store" {

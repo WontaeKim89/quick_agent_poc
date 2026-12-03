@@ -1,44 +1,29 @@
 # App Postgres (checkpointer/store; pgvector when knowledge_store=pgvector) and the indexer Storage.
+# Postgres: public access off, reached through a private endpoint in snet-pe.
 
 resource "random_password" "pg" {
   length  = 32
   special = false
 }
 
-resource "azurerm_private_dns_zone" "pg" {
-  name                = "${local.p}${local.e}.private.postgres.database.azure.com"
-  resource_group_name = local.rg
-  tags                = local.tags
-}
-
-resource "azurerm_private_dns_zone_virtual_network_link" "pg" {
-  name                  = "link-pg"
-  resource_group_name   = local.rg
-  private_dns_zone_name = azurerm_private_dns_zone.pg.name
-  virtual_network_id    = azurerm_virtual_network.vnet.id
-  tags                  = local.tags
-}
-
 resource "azurerm_postgresql_flexible_server" "pg" {
-  name                          = "psql-${local.p}-${local.e}-${local.sfx}"
-  resource_group_name           = local.rg
-  location                      = local.loc
+  name                = "psql-${local.p}-${local.e}-${local.sfx}"
+  resource_group_name = local.rg
+  # koreacentral had no Burstable capacity on 2026-12-03 (SkuNotAvailable for B1ms/B2s in every zone),
+  # so the server lives in pg_location and the VNet reaches it through a private endpoint.
+  location                      = var.pg_location
   version                       = "16"
   sku_name                      = var.pg_sku
-  zone                          = var.pg_zone # unset zone hit SkuNotAvailable in koreacentral (2026-12-03)
   storage_mb                    = 32768
   backup_retention_days         = 7
   administrator_login           = "azadmin"
   administrator_password        = random_password.pg.result
   public_network_access_enabled = false
-  delegated_subnet_id           = azurerm_subnet.pg.id
-  private_dns_zone_id           = azurerm_private_dns_zone.pg.id
   tags                          = local.tags
 
   lifecycle {
     ignore_changes = [zone, high_availability]
   }
-  depends_on = [azurerm_private_dns_zone_virtual_network_link.pg]
 }
 
 resource "azurerm_postgresql_flexible_server_configuration" "ext" {

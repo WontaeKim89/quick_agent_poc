@@ -1,8 +1,7 @@
 # One VNet. Only the two Entra-protected UIs are public; data, AI and Langfuse stay inside.
 #
 #   snet-aca  /23  Container Apps env (web, embed, Langfuse proxy, ops job)   NAT egress
-#   snet-pe   /24  private endpoints: Foundry, AI Search, Storage blob/queue/table
-#   snet-pg   /24  Postgres Flexible (delegated)
+#   snet-pe   /24  private endpoints: Foundry, AI Search, Postgres, Storage blob/queue/table
 #   snet-vm   /24  Langfuse VM (no public IP)                                  NAT egress
 #   snet-func /24  Flex Consumption indexer (VNet integration)                  NAT egress
 
@@ -11,7 +10,6 @@ locals {
   snet = {
     aca  = "10.60.0.0/23"
     pe   = "10.60.2.0/24"
-    pg   = "10.60.3.0/24"
     vm   = "10.60.4.0/24"
     func = "10.60.5.0/24"
   }
@@ -46,21 +44,6 @@ resource "azurerm_subnet" "pe" {
   resource_group_name  = local.rg
   virtual_network_name = azurerm_virtual_network.vnet.name
   address_prefixes     = [local.snet.pe]
-}
-
-resource "azurerm_subnet" "pg" {
-  name                 = "snet-pg"
-  resource_group_name  = local.rg
-  virtual_network_name = azurerm_virtual_network.vnet.name
-  address_prefixes     = [local.snet.pg]
-
-  delegation {
-    name = "pg"
-    service_delegation {
-      name    = "Microsoft.DBforPostgreSQL/flexibleServers"
-      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
-    }
-  }
 }
 
 resource "azurerm_subnet" "vm" {
@@ -166,6 +149,7 @@ locals {
       "privatelink.services.ai.azure.com",
       "privatelink.queue.core.windows.net",
       "privatelink.table.core.windows.net",
+      "privatelink.postgres.database.azure.com",
     ],
     local.search_on ? ["privatelink.search.windows.net"] : [],
   ))
@@ -209,6 +193,7 @@ locals {
       blob  = { id = azurerm_storage_account.ix.id, sub = "blob", zones = [local.zone_blob] }
       queue = { id = azurerm_storage_account.ix.id, sub = "queue", zones = ["privatelink.queue.core.windows.net"] }
       table = { id = azurerm_storage_account.ix.id, sub = "table", zones = ["privatelink.table.core.windows.net"] }
+      pg    = { id = azurerm_postgresql_flexible_server.pg.id, sub = "postgresqlServer", zones = ["privatelink.postgres.database.azure.com"] }
     },
     local.search_on ? {
       search = { id = azurerm_search_service.search[0].id, sub = "searchService", zones = ["privatelink.search.windows.net"] }

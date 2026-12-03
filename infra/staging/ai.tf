@@ -28,8 +28,9 @@ resource "azurerm_cognitive_account" "ai" {
   }
 }
 
-# chat_deployment=false skips only the model deployment (GlobalStandard quota exhausted in every
-# region for this subscription on 2026-12-03); the app keeps pointing at the deployment name.
+# chat_deployment=false skips only the model deployment; the app keeps pointing at the deployment name.
+# 2026-12-03: GlobalStandard quota for gpt-6-sol was 0 in every region of this subscription, so staging
+# uses DataZoneStandard in swedencentral (EU data zone) through a cross-region private endpoint.
 resource "azurerm_cognitive_deployment" "chat" {
   count                = var.chat_deployment ? 1 : 0
   name                 = "gpt-6-sol"
@@ -42,8 +43,8 @@ resource "azurerm_cognitive_deployment" "chat" {
   }
 
   sku {
-    name     = "GlobalStandard"
-    capacity = 50
+    name     = var.chat_sku
+    capacity = var.chat_capacity
   }
 }
 
