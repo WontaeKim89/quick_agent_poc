@@ -122,7 +122,7 @@ async def search_probe(s) -> None:
             log(
                 "search.probe",
                 source=src["name"],
-                step=step,
+                stage=step,
                 ms=round((time.perf_counter() - t0) * 1000),
                 error=repr(e)[:800],
             )
