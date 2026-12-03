@@ -45,6 +45,9 @@ resource "azurerm_function_app_flex_consumption" "ix" {
     AZURE_SEARCH_ENDPOINT            = local.search_endpoint
     # embed has external ingress restricted to the NAT IP; the function egresses through that NAT.
     EMBEDDING_BASE_URL = "https://${azurerm_container_app.svc["embed"].ingress[0].fqdn}/v1"
+    # 28 docs fan out at once against a CPU embedding app that starts from zero
+    EMBEDDING_TIMEOUT = "180"
+    EMBEDDING_BATCH   = "16"
   })
 
   site_config {

@@ -36,7 +36,7 @@ locals {
 
   apps = {
     web   = { port = 8000, image = "api", cpu = 1.0, memory = "2Gi", mode = "Multiple" }
-    embed = { port = 8090, image = "embed", cpu = 1.0, memory = "2Gi", mode = "Single" }
+    embed = { port = 8090, image = "embed", cpu = 2.0, memory = "4Gi", mode = "Single" }
     lf    = { port = 8080, image = "", cpu = 0.25, memory = "0.5Gi", mode = "Single" }
   }
 }
@@ -104,7 +104,7 @@ resource "azurerm_container_app" "svc" {
 
   template {
     min_replicas = 0
-    max_replicas = each.key == "embed" ? 2 : 3
+    max_replicas = each.key == "embed" ? 5 : 3
 
     container {
       name    = each.key
@@ -130,8 +130,9 @@ resource "azurerm_container_app" "svc" {
     }
 
     http_scale_rule {
-      name                = "http"
-      concurrent_requests = "50"
+      name = "http"
+      # embedding is CPU-bound: add a replica per 4 concurrent requests
+      concurrent_requests = each.key == "embed" ? "4" : "50"
     }
   }
 

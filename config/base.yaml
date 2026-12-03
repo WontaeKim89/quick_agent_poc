@@ -41,6 +41,8 @@ embedding:
   query_model: wt-e5-query
   passage_model: wt-e5-passage
   api_key: ${EMBEDDING_API_KEY:-}
+  batch_size: ${EMBEDDING_BATCH:-64}
+  timeout: ${EMBEDDING_TIMEOUT:-30}   # CPU servers that scale from zero need more for bulk indexing
 
 decision:
   provider: ${DECISION_PROVIDER:-llm}     # decision_server | llm
