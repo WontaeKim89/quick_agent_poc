@@ -1,25 +1,29 @@
-# Staging deploy for the white-label agent (Azure, private network).
+# Staging deploy for the white-label agent (Azure, private network). No manual approval:
+# a push to WontaeKim89/white-label-foundation runs plan -> gate -> preflight -> apply -> rollout.
 #
-#   plan    terraform plan (summary only, logs are public) + az acr build api/embed:<sha>
-#   deploy  legacy cleanup (once) -> terraform apply -> web: 0-traffic revision -> /healthz -> 100%
-#           -> embed update -> indexer code deploy + one Durable run -> ops job (migrate, Langfuse, trace)
+#   deploy  legacy cleanup (once) -> terraform plan (summary only, logs are public)
+#           -> gate (infra/gate.py: no update/delete outside azstack-project=wlagent)
+#           -> preflight (infra/preflight.sh, checks the CI identity can read) -> build changed images
+#           -> apply -> web: 0-traffic revision -> /healthz -> 100% -> embed -> indexer code
+#           -> ops job (migrate, Langfuse check, trace lookup)
 #   workflow_dispatch action: deploy | index (one Durable run) | eval (golden set) | destroy
 #
-# Both jobs use environment `staging` (required reviewer). The CI identity's federated credential
-# accepts only `repo:<owner>/<repo>:environment:staging`, so every Azure login needs that approval:
-# approve #1 starts the plan, approve #2 applies what the plan job printed.
+# Who can deploy: the CI identity's federated credential accepts only
+# `repo:<owner>/<repo>:environment:staging`, and environment `staging` only allows this branch.
+# Forks and other branches cannot log in to Azure. Only push and workflow_dispatch trigger this
+# workflow (no pull_request / pull_request_target).
 # The runner only uses Azure's control plane. Data work inside the VNet runs in the ACA Job.
 #
 # Setup once: infra/bootstrap.sh init (secrets AZURE_CLIENT_ID/TENANT_ID/SUBSCRIPTION_ID,
 # ENTRA_CLIENT_SECRET; variables AZURE_RG, TFSTATE_ACCOUNT, ENTRA_CLIENT_ID, DEPLOY_ENABLED=true).
-# Optional: secret SLACK_WEBHOOK_URL, variables KNOWLEDGE_STORE, AI_LOCATION, LANGFUSE_ADMIN_EMAIL.
-# No Claude actions / claude CLI here (owner rule).
+# Optional: secret SLACK_WEBHOOK_URL, variables KNOWLEDGE_STORE, AI_LOCATION, CHAT_*, PG_*,
+# LANGFUSE_ADMIN_EMAIL. No Claude actions / claude CLI here (owner rule).
 name: deploy-staging
 
 on:
   push:
     branches: [WontaeKim89/white-label-foundation]
-    paths-ignore: ["**.md", "ui/**/*.md"]
+    paths-ignore: ["**.md"]
   workflow_dispatch:
     inputs:
       action:
@@ -57,20 +61,20 @@ env:
   TFDIR: infra/staging
 
 jobs:
-  plan:
+  deploy:
     if: vars.DEPLOY_ENABLED == 'true' && (github.event_name == 'push' || inputs.action == 'deploy' || inputs.action == 'destroy')
     runs-on: ubuntu-latest
     environment: staging
-    timeout-minutes: 40
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      # Image tags = last commit that touched each image's sources, so infra-only runs build nothing.
+      # Image tags = last commit that touched each image's code, so infra/docs-only runs build nothing.
       - name: Source tags
-        run: &src_tags |
-          API_TAG=$(git log -1 --format=%h -- Dockerfile pyproject.toml uv.lock README.md wl config domains ui infra/ops.py)
-          EMBED_TAG=$(git log -1 --format=%h -- serving)
-          IX_TAG=$(git log -1 --format=%h -- indexer wl config domains)
+        run: |
+          API_TAG=$(git log -1 --format=%h -- Dockerfile pyproject.toml uv.lock wl config domains ui infra/ops.py ':!*.md')
+          EMBED_TAG=$(git log -1 --format=%h -- serving ':!*.md')
+          IX_TAG=$(git log -1 --format=%h -- indexer wl config domains ':!*.md')
           { echo "API_TAG=$API_TAG"; echo "EMBED_TAG=$EMBED_TAG"; echo "IX_TAG=$IX_TAG"
             echo "TF_VAR_image_tag=$API_TAG"; echo "TF_VAR_embed_image_tag=$EMBED_TAG"; } >> "$GITHUB_ENV"
           echo "api=$API_TAG embed=$EMBED_TAG indexer=$IX_TAG"
@@ -82,10 +86,14 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
+      - name: Remove first-attempt resources (one-time)
+        if: env.ACTION != 'destroy'
+        run: bash infra/legacy-cleanup.sh "$RG"
+
       - name: Open tfstate firewall for this runner
-        run: &open_state |
-          echo "RUNNER_IP=$(curl -s https://api.ipify.org)" >> "$GITHUB_ENV"
+        run: |
           IP=$(curl -s https://api.ipify.org)
+          echo "RUNNER_IP=$IP" >> "$GITHUB_ENV"
           az storage account network-rule add -g "$RG" -n "${{ vars.TFSTATE_ACCOUNT }}" --ip-address "$IP" -o none
           sleep 30 # rule propagation
 
@@ -101,16 +109,34 @@ jobs:
             -backend-config="use_azuread_auth=true" -backend-config="use_oidc=true" > /dev/null
           DESTROY=""; [ "$ACTION" = destroy ] && DESTROY="-destroy"
           terraform -chdir=$TFDIR plan $DESTROY -no-color -lock-timeout=5m -out=tfplan > /dev/null
-          # Public repo: print actions and addresses only, never attribute values.
-          terraform -chdir=$TFDIR show -json tfplan | jq -r '
+          terraform -chdir=$TFDIR show -json tfplan > plan.json
+          # Public repo: actions, addresses and changed attribute names only, never values.
+          jq -r '
             [.resource_changes[] | select(.change.actions != ["no-op"] or .change.importing)
              | "\(.change.actions | join("+"))\(if .change.importing then " (import)" else "" end)  \(.address)"
-               + (if .change.actions == ["update"] then "  [" + ([.change.before as $b | .change.after | to_entries[] | select(.value != $b[.key]) | .key] | join(",")) + "]" else "" end)] as $rows
+               + (if .change.actions == ["update"] then "  [" + ([.change.before as $b | .change.after | to_entries[] | select(.value != $b[.key])
+                   | .key as $k | if (.value | type) == "object" then (.value as $a | ($b[$k] // {}) as $bb | ([$a, $bb] | map(keys) | add | unique)[] | select($a[.] != $bb[.]) | "\($k).\(.)")
+                     elif (.value | type) == "array" and (.value | length) == 1 and (.value[0] | type) == "object" then (.value[0] | to_entries[] | select(.value != (($b[$k] // [{}])[0] // {})[.key]) | "\($k).\(.key)")
+                     else $k end] | join(",")) + "]" else "" end)] as $rows
             | "### terraform plan\n\n```\n" + ($rows | join("\n")) + "\n```\n"
               + ([.resource_changes[] | .change.actions | join("+")] | group_by(.) | map("\(.[0]): \(length)") | join(" · "))
-          ' | tee -a "$GITHUB_STEP_SUMMARY"
+          ' plan.json | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Build images in ACR
+      - name: Gate (nothing outside wlagent changes)
+        run: python3 infra/gate.py plan.json | tee -a "$GITHUB_STEP_SUMMARY"; exit ${PIPESTATUS[0]}
+
+      - name: Preflight (checks this identity can read)
+        if: env.ACTION != 'destroy'
+        env:
+          AI_LOCATION: ${{ vars.AI_LOCATION }}
+          CHAT_SKU: ${{ vars.CHAT_SKU }}
+          CHAT_CAPACITY: ${{ vars.CHAT_CAPACITY }}
+          CHAT_DEPLOYMENT: ${{ vars.CHAT_DEPLOYMENT }}
+          PG_LOCATION: ${{ vars.PG_LOCATION }}
+          PG_SKU: ${{ vars.PG_SKU }}
+        run: bash infra/preflight.sh "$RG" | tee -a "$GITHUB_STEP_SUMMARY"; exit ${PIPESTATUS[0]}
+
+      - name: Build changed images in ACR
         if: env.ACTION != 'destroy'
         run: |
           ACR=$(az acr list -g "$RG" --query "[?tags.\"azstack-project\"=='wlagent'].name | [0]" -o tsv)
@@ -125,49 +151,8 @@ jobs:
           build embed "$EMBED_TAG" serving/Dockerfile & B=$!
           wait $A && wait $B
 
-      - name: Close tfstate firewall
-        if: always()
-        run: &close_state |
-          [ -n "${RUNNER_IP:-}" ] && az storage account network-rule remove -g "$RG" -n "${{ vars.TFSTATE_ACCOUNT }}" --ip-address "$RUNNER_IP" -o none || true
-
-  deploy:
-    needs: plan
-    runs-on: ubuntu-latest
-    environment: staging
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-        with: { fetch-depth: 0 }
-      - name: Source tags
-        run: *src_tags
-      - uses: hashicorp/setup-terraform@v3
-        with: { terraform_version: 1.14.4, terraform_wrapper: false }
-      - uses: azure/login@v2
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Remove first-attempt resources (one-time)
-        if: env.ACTION != 'destroy'
-        run: bash infra/legacy-cleanup.sh "$RG"
-
-      - name: Open tfstate firewall for this runner
-        run: *open_state
-
       - name: Terraform apply
-        env:
-          TF_VAR_entra_client_secret: ${{ secrets.ENTRA_CLIENT_SECRET }}
-          TF_VAR_slack_webhook_url: ${{ secrets.SLACK_WEBHOOK_URL }}
         run: |
-          terraform -chdir=$TFDIR init -no-color \
-            -backend-config="resource_group_name=$RG" \
-            -backend-config="storage_account_name=${{ vars.TFSTATE_ACCOUNT }}" \
-            -backend-config="container_name=tfstate" -backend-config="key=staging.tfstate" \
-            -backend-config="use_azuread_auth=true" -backend-config="use_oidc=true" > /dev/null
-          DESTROY=""; [ "$ACTION" = destroy ] && DESTROY="-destroy"
-          terraform -chdir=$TFDIR plan $DESTROY -no-color -lock-timeout=5m -out=tfplan > /dev/null
-          terraform -chdir=$TFDIR show -json tfplan | jq -r '[.resource_changes[] | .change.actions | join("+")] | group_by(.) | map("\(.[0]): \(length)") | join(" · ")'
           # Apply output can echo attribute values; keep only progress/error lines.
           set +e
           terraform -chdir=$TFDIR apply -no-color -lock-timeout=5m tfplan > apply.log 2>&1; RC=$?
@@ -184,7 +169,8 @@ jobs:
 
       - name: Close tfstate firewall
         if: always()
-        run: *close_state
+        run: |
+          [ -n "${RUNNER_IP:-}" ] && az storage account network-rule remove -g "$RG" -n "${{ vars.TFSTATE_ACCOUNT }}" --ip-address "$RUNNER_IP" -o none || true
 
       - name: Leftover tagged resources (destroy)
         if: env.ACTION == 'destroy'
