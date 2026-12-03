@@ -273,11 +273,24 @@ jobs:
           echo "ops $TASK: $EXE $ST" | tee -a "$GITHUB_STEP_SUMMARY"
           # Console logs reach Log Analytics a few minutes later.
           LAW=$(az monitor log-analytics workspace show -g "$RG" -n log-wlagent-stg --query customerId -o tsv)
+          az config set extension.use_dynamic_install=yes_without_prompt -o none 2>/dev/null
           for i in $(seq 1 20); do
             OUT=$(az monitor log-analytics query -w "$LAW" -o tsv --analytics-query \
               "ContainerAppConsoleLogs_CL | where ContainerGroupName_s startswith '$EXE' | where Log_s has '\"ops\"' | project Log_s" 2>/dev/null || true)
             [ -n "$OUT" ] && break; sleep 30
           done
+          echo "$OUT" | cut -f1 > ops.jsonl  # full lines, kept off the public log (eval job encrypts them)
+          # Public repo: never print answers or sources (they quote the indexed documents).
+          OUT=$(echo "$OUT" | python3 -c '
+          import json, sys
+          for line in sys.stdin:
+              try:
+                  d = json.loads(line.split("\t")[0])
+              except ValueError:
+                  continue
+              for k in ("answer", "sources"):
+                  d.pop(k, None)
+              print(json.dumps(d, ensure_ascii=False))')
           echo '```' >> "$GITHUB_STEP_SUMMARY"; echo "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
           [ "$ST" = Succeeded ]
 
@@ -345,3 +358,15 @@ jobs:
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Golden set via ops job
         run: *ops
+      # Answers quote the indexed documents and run artifacts of a public repo are downloadable by
+      # anyone signed in, so the full results are encrypted (key: secret EVAL_KEY).
+      - name: Encrypt full results
+        if: always()
+        env:
+          EVAL_KEY: ${{ secrets.EVAL_KEY }}
+        run: |
+          [ -s ops.jsonl ] || { echo "no results"; exit 0; }
+          openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:EVAL_KEY -in ops.jsonl -out eval.jsonl.enc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: eval-results, path: eval.jsonl.enc, if-no-files-found: ignore, retention-days: 7 }
