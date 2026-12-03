@@ -19,7 +19,7 @@ knowledge:
       store: ${KNOWLEDGE_STORE:-local}
       index: insurance-docs
       top_k: 5
-      min_score: 0.25
+      min_score: 0.52   # cosine(query, chunk); measured on staging golden set, 2026-12-03
       endpoint: ${AZURE_SEARCH_ENDPOINT:-}
       api_key: ${AZURE_SEARCH_API_KEY:-}
 

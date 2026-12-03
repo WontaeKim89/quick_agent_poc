@@ -257,7 +257,7 @@ jobs:
           ACR=$(az acr list -g "$RG" --query "[?tags.\"azstack-project\"=='wlagent'].name | [0]" -o tsv)
           if [ "$ACTION" = eval ]; then
             TASK="eval"  # golden sets against whatever image is deployed
-            az containerapp job update -g "$RG" -n "$JOB" --args eval domains/insurance-example domains/bank-faq -o none
+            az containerapp job update -g "$RG" -n "$JOB" --args eval domains/insurance-example domains/bank-faq e2e -o none
           else
             TASK="all"
             # Without the model deployment the trace check (one agent turn) cannot run.

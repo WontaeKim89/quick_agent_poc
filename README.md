@@ -658,8 +658,8 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 | Tool selector | 구현 | 임베딩 top-k · always · 역할 필터 · MCP. 2단 선택은 추가 방법만 |
 | State · Memory | 구현 | InMemory · Postgres 체크포인터, 장기 기억 store, trim |
 | Prompt 관리 | 구현 | Jinja2 파일 + 도메인 덮어쓰기 |
-| 문서 수집 | 구현 | PyMuPDF · 재귀 청킹 · Durable Functions 인덱서 |
-| 검색 | 구현 | 로컬 하이브리드(BM25+벡터, RRF) · Azure AI Search(REST hybrid) |
+| 문서 수집 | 구현 | PyMuPDF · 재귀 청킹 · Durable Functions 인덱서. staging 에서 예제 문서 28개 → 청크 3,953개 색인(약 5분 30초) |
+| 검색 | 구현 | 로컬 하이브리드(BM25+벡터, RRF) · Azure AI Search(REST hybrid). 두 저장소 모두 순위는 RRF, 점수는 질문·청크 코사인 |
 | 근거 · 정형 데이터 | 부분 | 출처 번호 · 근거 부족 시 거절. Text2SQL · 사내 API tool 은 추가 방법만 |
 | Streaming | 구현 | AG-UI · SSE · 취소 · 재연결 · heartbeat |
 | API 서버 · 인증 | 부분 | API 키 인증. Entra ID JWT 는 추가 방법만 |
@@ -672,10 +672,10 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 | Trace 전파 | 구현 | HTTP 출구 전부(공용 클라이언트) + DB(psycopg 주석) + MCP(HTTP 헤더 · stdio _meta) + 인덱서 activity carrier. 누락 검사는 로컬 테스트 |
 | Tracing · 메트릭 | 구현 | OTel span (node · llm · tool) → OTLP → 자체 호스팅 Langfuse(staging). trace_id 가 traceparent 와 같아 알림의 trace_id 로 바로 찾는다 |
 | 에러 알림 | 구현 | Slack 웹훅 · Telegram · 콘솔, 중복 억제, 레벨별 |
-| 평가 | 구현 | golden.jsonl 러너(포함 문자열·tool 경로·출처·interrupt·판정 모델) + 종료 코드 게이트. Ragas 는 추가 방법만 |
+| 평가 | 구현 | golden.jsonl 러너(포함 문자열·tool 경로·출처·interrupt·판정 모델, 질문별 TTFT·지연·토큰) + 종료 코드 게이트. staging 은 `action=eval`(결과는 암호화 아티팩트). Ragas 는 추가 방법만 |
 | 설정 조립 | 구현 | base ← env ← agent.yaml ← 환경 변수 |
 | 캐시 · 속도 제한 · 큐 | 미구현 | 3차. 필요가 확인된 뒤에 붙인다 |
-| 배포 | 부분 | staging Terraform · GitHub Actions 작성, plan 확인. apply 는 AI Search 티어 결정 후 |
+| 배포 | 구현 | staging 운영 중: 사설망(PE) · Entra 로그인 · 자체 호스팅 Langfuse · GitHub Actions(승인 없이 plan → 게이트 → preflight → apply → 0-트래픽 리비전 → 승격, 약 20분). prod 는 미구성 |
 
 ## Staging (Azure)
 
@@ -704,35 +704,36 @@ vnet-wlagent-stg 10.60.0.0/16
    ```bash
    infra/bootstrap.sh init <resource-group> WontaeKim89/quick_agent_poc
    ```
-2. Actions → deploy-staging → Run workflow(`deploy`). plan 잡 승인 → 요약 확인 → deploy 잡 승인.
+2. 브랜치에 push 하거나 Actions → deploy-staging → Run workflow(`deploy`). 승인 단계는 없다(아래 게이트가 대신한다).
    첫 apply 직전에 `infra/legacy-cleanup.sh` 가 첫 시도 때 만든 cae · 인덱서 VNet · 역할 할당을 지운다. 대상 중 하나라도 `azstack-project=wlagent` 태그가 아니면 아무것도 바꾸지 않고 멈춘다. (`--dry` 로 미리 볼 수 있다.)
 3. Actions 요약에 나온 redirect URI 두 개를 앱 등록에 넣는다.
    ```bash
    infra/bootstrap.sh redirect https://ca-wlagent-web-stg.<domain>/.auth/login/aad/callback https://ca-wlagent-lf-stg.<domain>/.auth/login/aad/callback
    ```
-4. 첫 apply 가 끝나면 `infra/staging/imports.tf` 를 지운다. (import 대상이 state 에 들어간 뒤에는 필요 없고, destroy 후 새로 만들 때 import 가 실패한다.)
-5. 문서를 올리고 색인한다: `infra/upload-docs.sh <rg> <문서 폴더>` → `action=index`.
-6. 골든셋: `action=eval`.
+4. 문서를 올리고 색인한다: `infra/upload-docs.sh <rg> <문서 폴더>` → `action=index`.
+5. 골든셋과 E2E: `action=eval`. 결과 전체는 암호화 아티팩트로 남는다(키는 GitHub secret `EVAL_KEY`).
 
 인프라를 바꾸기 전에는 `AI_LOCATION=... CHAT_SKU=... infra/preflight.sh <rg>` 로 리전·SKU 가용성, 모델 쿼터, Policy 허용 SKU·리전, 예약된 이름을 먼저 본다(약 2분, 실패가 있으면 push 하지 않는다).
 
 ### 배포 흐름 (`.github/workflows/deploy-staging.yml`)
 
 ```
-push → plan job (승인 1: 시작) terraform plan 요약 + az acr build api/embed:<sha>
-     → deploy job (승인 2: apply) legacy 정리(1회) → terraform apply
+push → deploy job: legacy 정리(1회) → terraform plan(요약만 출력)
+       → 게이트(infra/gate.py: wlagent 태그가 아닌 리소스의 변경·삭제가 1건이라도 있으면 중단)
+       → preflight(CI 신원으로 읽을 수 있는 항목) → 바뀐 이미지만 az acr build → terraform apply
+       → 인덱서 AzureWebJobsStorage 정리 + 호스트 Running 확인
        → web 0-트래픽 리비전 → /healthz → 100% 승격 → embed 교체 → 인덱서 코드 배포
        → ops job (마이그레이션, Langfuse 확인, trace_id 조회)
 workflow_dispatch: deploy | index | eval | destroy
 ```
 
-- 승인이 두 번인 이유: CI 신원의 federated credential 이 `environment:staging` 만 받는다. 그래서 Azure 에 로그인하는 job 은 모두 승인을 거친다.
+- 누가 배포할 수 있나: CI 신원의 federated credential 은 `environment:staging` 만 받고, environment `staging` 은 이 브랜치만 허용한다. 트리거는 push 와 workflow_dispatch 뿐이라(pull_request 없음) 포크나 다른 브랜치는 Azure 에 로그인할 수 없다. 사람 승인은 없고, 다른 프로젝트 리소스를 건드리는 plan 은 게이트가 막는다.
 - 레포가 public 이라 plan 은 리소스 주소와 동작(바뀌는 속성 이름까지)만 출력한다. 값은 로그에 남기지 않는다.
 - 이미지 태그는 그 이미지 소스를 마지막으로 바꾼 커밋이다. ACR 에 이미 있으면 빌드하지 않고, 앱이 이미 그 이미지면 롤아웃도 건너뛴다. infra 만 바뀐 run 은 빌드 0회다.
 - 문서 색인: 원본 문서는 레포에 없으므로 작업 PC 에서 `infra/upload-docs.sh <rg> <dir>` 로 올리고(Storage 공용 접근을 잠깐 열었다가 닫는다), `action=index` 로 Durable 인덱서를 한 번 돌린다.
 - 임베딩 앱(embed)은 외부 ingress 에 IP 허용 목록(NAT IP, ACA 서브넷)을 건 형태다. internal ingress 로 바꾸지 않은 이유: 이 Container Apps 환경은 web·Langfuse 화면 때문에 외부(공용 LB) 환경이고, 외부 환경의 internal 앱은 같은 환경 안에서만 닿는다. VNet 통합된 Flex 인덱서는 환경 밖이라 private DNS zone 을 붙여도 공용 LB 로 가게 된다. 사설로만 열려면 embed 를 위한 internal 환경을 하나 더 두거나(서브넷 추가), 인덱서의 임베딩 단계를 ACA Job 으로 옮겨야 한다.
 - 인덱서 함수의 `AzureWebJobsStorage`: azurerm 이 함수 설정을 바꿀 때마다 빈 AccountKey 연결 문자열로 다시 써 넣고, 이 값이 관리 ID 설정(`AzureWebJobsStorage__*`)을 가려 호스트가 멈춘다. 그래서 워크플로가 apply 뒤마다 지우고 호스트가 Running 인지 확인한다. 없애려면 함수 앱을 `azapi_resource`(Microsoft.Web/sites, functionAppConfig)로 옮겨 앱 설정을 직접 관리하면 된다.
-- 골든셋: `action=eval` 이 ops job 안에서 `domains/insurance-example/golden.jsonl` 을 gpt-6-sol 로 돌린다.
+- 골든셋·E2E: `action=eval` 이 ops job 안에서 두 도메인 골든셋을 gpt-6-sol 로 돌리고, 같은 이미지의 API 를 컨테이너 안 localhost 로 띄워 AG-UI 스트림 시나리오(문서 질문, tool 질문, HITL 승인, 취소, 정적 UI)를 확인한다. 답변은 색인 문서를 인용하므로 공개 로그에는 남기지 않는다.
 - Langfuse 로그인: init 사용자 1명만 있고 가입은 막혀 있다. 비밀번호는 `az containerapp secret show -g <rg> -n ca-wlagent-lf-stg --secret-name langfuse-admin-password`.
 
 ### 한 번에 지우기
@@ -742,7 +743,7 @@ workflow_dispatch: deploy | index | eval | destroy
 ```bash
 # 1) 무엇이 있는지 본다
 az resource list -g <rg> --query "[?tags.\"azstack-project\"=='wlagent'].{name:name,type:type}" -o table
-# 2) Actions → deploy-staging → Run workflow → action=destroy (승인 필요)
+# 2) Actions → deploy-staging → Run workflow → action=destroy (게이트 통과 후 바로 실행된다)
 # 3) 남은 것(bootstrap 으로 만든 tfstate Storage, id-wlagent-github 등)은 태그 기준으로 지운다
 az resource list -g <rg> --query "[?tags.\"azstack-project\"=='wlagent'].id" -o tsv | xargs -r az resource delete --ids
 # 4) 앱 등록은 태그가 없어서 따로 지운다
@@ -754,7 +755,14 @@ az network private-dns record-set a delete -g <rg> -z privatelink.blob.core.wind
 - 태그 삭제는 의존 관계 순서를 모른다. 한 번에 안 지워지면(서브넷 사용 중 등) 같은 명령을 다시 돌린다.
 - RG 와 다른 프로젝트 리소스는 태그가 다르므로 위 명령에 걸리지 않는다. 실행 전에 1) 의 목록을 꼭 본다.
 
-(Foundry 계정은 삭제 후 soft-delete 상태로 남는다. 같은 이름을 다시 쓰려면 `az cognitiveservices account purge` 가 필요하다.)
+- Foundry 계정은 지워도 soft-delete 상태로 48시간 이름을 잡고 있다. 같은 이름을 바로 다시 쓰려면 purge 한다.
+  ```bash
+  az cognitiveservices account list-deleted --query "[?starts_with(name,'aif-wlagent')].{name:name,location:location}" -o table
+  az cognitiveservices account purge -g <rg> -n aif-wlagent-swedencentral-7311 -l swedencentral
+  az cognitiveservices account purge -g <rg> -n aif-wlagent-stg-7311 -l koreacentral   # 리전을 옮기기 전 계정
+  ```
+- 실패한 생성 시도가 남긴 이름(예: koreacentral 에서 실패한 Postgres)도 한동안 예약된다. 다시 만들 때 이름이 겹치면 리전이 들어간 이름을 쓴다.
+- 지운 뒤 확인: 1) 의 목록이 비어 있고, `az network private-dns record-set a list -g <rg> -z privatelink.blob.core.windows.net` 에 `stwlagentstg7311` 이 없어야 한다.
 
 ## Migration from the previous skeleton
 
