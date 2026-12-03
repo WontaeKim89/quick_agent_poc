@@ -133,7 +133,6 @@ class AzureAISearchStore:
     """
 
     API = "2024-07-01"
-    RRF_MAX = 2 / 61  # Azure hybrid search fuses two ranked lists with k=60
 
     def __init__(
         self,
@@ -171,13 +170,15 @@ class AzureAISearchStore:
         return " and ".join(parts) or None
 
     async def retrieve(self, query: str, filters: dict | None = None, k: int = 5) -> list[Doc]:
+        qv = np.array(await self.embedder.embed_query(query), dtype=np.float32)
+        qv /= np.linalg.norm(qv)
         body = {
             "search": query,
             "top": k,
             "vectorQueries": [
                 {
                     "kind": "vector",
-                    "vector": await self.embedder.embed_query(query),
+                    "vector": qv.tolist(),
                     "fields": "vector",
                     "k": max(k * 5, 50),
                 }
@@ -193,13 +194,21 @@ class AzureAISearchStore:
                 json=body,
             )
             r.raise_for_status()
+
+        # Order = Azure hybrid (RRF). Score = cosine(query, chunk), the same meaning as
+        # LocalHybridStore, so min_score in agent.yaml works for both. Needs the vector field
+        # retrievable (top-k vectors only); older indexes without it fall back to the RRF score.
+        def cosine(d: dict) -> float:
+            if not (v := d.get("vector")):
+                return d["@search.score"]
+            v = np.array(v, dtype=np.float32)
+            return float(qv @ (v / np.linalg.norm(v)))
+
         return [
             Doc(
                 id=d["id"],
                 text=d["text"],
-                # hybrid results carry an RRF score (at most 2/61 ~ 0.033); scale it to 0..1 so
-                # min_score in agent.yaml means the same thing for every store
-                score=round(min(d["@search.score"] / self.RRF_MAX, 1.0), 4),
+                score=round(cosine(d), 4),
                 title=d.get("title", ""),
                 page=d.get("page"),
                 uri=d.get("uri", ""),
@@ -242,7 +251,7 @@ class AzureAISearchStore:
                     "name": "vector",
                     "type": "Collection(Edm.Single)",
                     "searchable": True,
-                    "retrievable": False,  # results stay small without a select list
+                    "retrievable": True,  # top-k vectors come back for the cosine score
                     "dimensions": self.embedder.dimension,
                     "vectorSearchProfile": "default",
                 },
@@ -270,10 +279,20 @@ class AzureAISearchStore:
             # Create once. An existing index keeps its schema (fields cannot be removed; a new
             # schema means a new index name). 409: a parallel indexer activity created it first.
             url = f"{self.endpoint}/indexes/{self.index}?api-version={self.API}"
-            if (await c.get(url)).status_code == 404:
+            got = await c.get(url)
+            if got.status_code == 404:
                 r = await c.put(url, json=self._schema(meta_keys))
                 if r.status_code != 409:
                     _check(r)
+            else:
+                # older indexes made the vector non-retrievable; flipping it needs no reindex
+                current = {k: v for k, v in got.json().items() if k != "@odata.context"}
+                vec = next(f for f in current["fields"] if f["name"] == "vector")
+                if not vec.get("retrievable"):
+                    vec["retrievable"] = True
+                    _check(
+                        await c.put(url, json=current, headers={"If-Match": current["@odata.etag"]})
+                    )
             docs = [
                 {
                     "@search.action": "mergeOrUpload",

@@ -81,7 +81,7 @@ async def run_case(agent, case: dict) -> dict:
         "passed": all(checks.values()),
         "checks": checks,
         "tools": tools,
-        "sources": [s.get("id") for s in sources],
+        "sources": [{"id": s.get("id"), "score": s.get("score")} for s in sources],
         "answer": text,
         # measured at the client side of the event stream: TTFT = first answer token
         "ttft_ms": ttft_ms,
