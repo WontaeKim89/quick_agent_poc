@@ -730,6 +730,7 @@ workflow_dispatch: deploy | index | eval | destroy
 - 레포가 public 이라 plan 은 리소스 주소와 동작(바뀌는 속성 이름까지)만 출력한다. 값은 로그에 남기지 않는다.
 - 이미지 태그는 그 이미지 소스를 마지막으로 바꾼 커밋이다. ACR 에 이미 있으면 빌드하지 않고, 앱이 이미 그 이미지면 롤아웃도 건너뛴다. infra 만 바뀐 run 은 빌드 0회다.
 - 문서 색인: 원본 문서는 레포에 없으므로 작업 PC 에서 `infra/upload-docs.sh <rg> <dir>` 로 올리고(Storage 공용 접근을 잠깐 열었다가 닫는다), `action=index` 로 Durable 인덱서를 한 번 돌린다.
+- 임베딩 앱(embed)은 외부 ingress 에 IP 허용 목록(NAT IP, ACA 서브넷)을 건 형태다. internal ingress 로 바꾸지 않은 이유: 이 Container Apps 환경은 web·Langfuse 화면 때문에 외부(공용 LB) 환경이고, 외부 환경의 internal 앱은 같은 환경 안에서만 닿는다. VNet 통합된 Flex 인덱서는 환경 밖이라 private DNS zone 을 붙여도 공용 LB 로 가게 된다. 사설로만 열려면 embed 를 위한 internal 환경을 하나 더 두거나(서브넷 추가), 인덱서의 임베딩 단계를 ACA Job 으로 옮겨야 한다.
 - 인덱서 함수의 `AzureWebJobsStorage`: azurerm 이 함수 설정을 바꿀 때마다 빈 AccountKey 연결 문자열로 다시 써 넣고, 이 값이 관리 ID 설정(`AzureWebJobsStorage__*`)을 가려 호스트가 멈춘다. 그래서 워크플로가 apply 뒤마다 지우고 호스트가 Running 인지 확인한다. 없애려면 함수 앱을 `azapi_resource`(Microsoft.Web/sites, functionAppConfig)로 옮겨 앱 설정을 직접 관리하면 된다.
 - 골든셋: `action=eval` 이 ops job 안에서 `domains/insurance-example/golden.jsonl` 을 gpt-6-sol 로 돌린다.
 - Langfuse 로그인: init 사용자 1명만 있고 가입은 막혀 있다. 비밀번호는 `az containerapp secret show -g <rg> -n ca-wlagent-lf-stg --secret-name langfuse-admin-password`.

@@ -95,6 +95,25 @@ async def trace() -> None:
         raise SystemExit(f"trace {tid} not found in Langfuse ({r.status_code})")
 
 
+async def search_probe(s) -> None:
+    """One direct retrieval per knowledge source: hit count or the error (no document text)."""
+    from wl.embedding import build_embedder
+    from wl.knowledge.stores import build_store
+
+    for src in s.knowledge.get("sources", []):
+        try:
+            store = build_store(dict(src), build_embedder(s.embedding))
+            docs = await store.retrieve("보장 내용", k=3)
+            log(
+                "search.probe",
+                source=src["name"],
+                hits=len(docs),
+                top=[round(d.score, 3) for d in docs],
+            )
+        except Exception as e:  # noqa: BLE001 - report, do not stop the eval
+            log("search.probe", source=src["name"], error=repr(e)[:800])
+
+
 async def eval_(domain: str = "") -> None:
     """Golden set; one log line per case (answer, checks, TTFT, latency, tokens) + a summary line."""
     import subprocess
@@ -106,6 +125,7 @@ async def eval_(domain: str = "") -> None:
 
     s = load_config(agent=domain or None)
     setup_observability(s)
+    await search_probe(s)
     mcp = None
     if (s.domain_dir / "mcp_server.py").exists():  # example domains ship their MCP server
         mcp = subprocess.Popen([sys.executable, str(s.domain_dir / "mcp_server.py")])
