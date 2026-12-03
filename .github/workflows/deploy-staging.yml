@@ -292,12 +292,19 @@ jobs:
           az functionapp config access-restriction add -g "$RG" -n "$FUNC" --rule-name runner \
             --action Allow --ip-address "$IP/32" --priority 200 -o none
           trap 'az functionapp config access-restriction remove -g "$RG" -n "$FUNC" --rule-name runner -o none' EXIT
-          sleep 30
           KEY=$(az functionapp keys list -g "$RG" -n "$FUNC" --query functionKeys.default -o tsv)
           HOST=$(az functionapp show -g "$RG" -n "$FUNC" --query defaultHostName -o tsv)
           echo "::add-mask::$KEY"
-          STATUS_URL=$(curl -sf -X POST "https://$HOST/api/ingest?code=$KEY" -H 'content-type: application/json' \
-            -d '{"prefix": "", "source": "search_documents"}' | jq -r .statusQueryGetUri)
+          # The access rule takes a while to apply (403 until then); the host may also be cold.
+          for i in $(seq 1 20); do
+            CODE=$(curl -s -o start.json -w '%{http_code}' -X POST "https://$HOST/api/ingest?code=$KEY" \
+              -H 'content-type: application/json' -d '{"prefix": "", "source": "search_documents"}' || true)
+            echo "start: HTTP $CODE"
+            [ "$CODE" = 202 ] && break; sleep 15
+          done
+          [ "$CODE" = 202 ] || { head -c 500 start.json; exit 1; }
+          STATUS_URL=$(jq -r .statusQueryGetUri start.json)
+          echo "::add-mask::$STATUS_URL"
           for i in $(seq 1 200); do
             R=$(curl -sf "$STATUS_URL"); S=$(echo "$R" | jq -r .runtimeStatus)
             case "$S" in Completed|Failed|Terminated) break ;; esac; sleep 15

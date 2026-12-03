@@ -44,13 +44,14 @@ resource "azurerm_function_app_flex_consumption" "ix" {
     KNOWLEDGE_STORE                  = local.knowledge_env
     AZURE_SEARCH_ENDPOINT            = local.search_endpoint
     # embed has external ingress restricted to the NAT IP; the function egresses through that NAT.
-    EMBEDDING_BASE_URL                    = "https://${azurerm_container_app.svc["embed"].ingress[0].fqdn}/v1"
-    APPLICATIONINSIGHTS_CONNECTION_STRING = azurerm_application_insights.appi.connection_string
+    EMBEDDING_BASE_URL = "https://${azurerm_container_app.svc["embed"].ingress[0].fqdn}/v1"
   })
 
   site_config {
-    ip_restriction_default_action     = "Deny"
-    scm_ip_restriction_default_action = "Deny"
+    # here, not in app_settings: the provider mirrors it and would show a diff on every plan
+    application_insights_connection_string = azurerm_application_insights.appi.connection_string
+    ip_restriction_default_action          = "Deny"
+    scm_ip_restriction_default_action      = "Deny"
     ip_restriction {
       name       = "nat"
       ip_address = "${azurerm_public_ip.nat.ip_address}/32"
