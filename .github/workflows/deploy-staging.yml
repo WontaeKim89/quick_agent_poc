@@ -167,6 +167,19 @@ jobs:
             terraform -chdir=$TFDIR output -json redirect_uris > redirect.json
           fi
 
+      # azurerm rewrites AzureWebJobsStorage as a connection string with an empty AccountKey whenever it
+      # updates the function app (shared key is off). It shadows the identity settings
+      # (AzureWebJobsStorage__*) and the host stops. ignore_changes cannot stop the provider, so remove
+      # it after every apply.
+      - name: Remove empty-key AzureWebJobsStorage from the indexer
+        if: env.ACTION == 'deploy'
+        run: |
+          FUNC=$(jq -r .function_app names.json)
+          if az functionapp config appsettings list -g "$RG" -n "$FUNC" --query "[?name=='AzureWebJobsStorage'].name" -o tsv | grep -q .; then
+            az functionapp config appsettings delete -g "$RG" -n "$FUNC" --setting-names AzureWebJobsStorage -o none
+            echo "removed"
+          fi
+
       - name: Close tfstate firewall
         if: always()
         run: |
@@ -225,9 +238,6 @@ jobs:
           az functionapp config access-restriction add -g "$RG" -n "$FUNC" --rule-name runner \
             --action Allow --ip-address "$IP/32" --priority 200 --scm-site true -o none
           trap 'az functionapp config access-restriction remove -g "$RG" -n "$FUNC" --rule-name runner --scm-site true -o none' EXIT
-          # azurerm writes AzureWebJobsStorage as a connection string with an empty AccountKey (shared key
-          # is off). It shadows the identity settings (AzureWebJobsStorage__*), so the host fails. Drop it.
-          az functionapp config appsettings delete -g "$RG" -n "$FUNC" --setting-names AzureWebJobsStorage -o none
           az functionapp deployment source config-zip -g "$RG" -n "$FUNC" --src indexer/indexer.zip -o none
           az functionapp config appsettings set -g "$RG" -n "$FUNC" --settings "INDEXER_SRC=$IX_TAG" -o none
 

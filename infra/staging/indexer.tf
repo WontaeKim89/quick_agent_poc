@@ -61,8 +61,8 @@ resource "azurerm_function_app_flex_consumption" "ix" {
   }
 
   # The provider writes AzureWebJobsStorage as a connection string with an empty AccountKey (shared
-  # key is off). It shadows the identity settings above and the host fails, so it is removed after
-  # create by the workflow and ignored here.
+  # key is off), again on every update. It shadows the identity settings above and the host fails;
+  # the workflow removes it after every apply, and it is ignored here so plans stay clean.
   lifecycle {
     ignore_changes = [app_settings["AzureWebJobsStorage"], app_settings["INDEXER_SRC"]] # INDEXER_SRC: deployed code version, set by the workflow
   }
