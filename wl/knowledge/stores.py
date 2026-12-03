@@ -167,7 +167,6 @@ class AzureAISearchStore:
         body = {
             "search": query,
             "top": k,
-            "select": "id,text,title,page,uri,metadata",
             "vectorQueries": [
                 {
                     "kind": "vector",
@@ -201,6 +200,21 @@ class AzureAISearchStore:
         ]
 
     def _schema(self, meta_keys: list[str]) -> dict:
+        # metadata only when chunks carry some: an empty complex field is invalid, and unused
+        # fields stay out of the schema
+        metadata = (
+            [
+                {
+                    "name": "metadata",
+                    "type": "Edm.ComplexType",
+                    "fields": [
+                        {"name": m, "type": "Edm.String", "filterable": True} for m in meta_keys
+                    ],
+                }
+            ]
+            if meta_keys
+            else []
+        )
         return {
             "name": self.index,
             "fields": [
@@ -214,19 +228,12 @@ class AzureAISearchStore:
                 {"name": "title", "type": "Edm.String", "searchable": True},
                 {"name": "page", "type": "Edm.Int32", "filterable": True},
                 {"name": "uri", "type": "Edm.String"},
-                {
-                    "name": "metadata",
-                    "type": "Edm.ComplexType",
-                    # a complex field needs at least one sub-field, even when chunks carry no metadata
-                    "fields": [
-                        {"name": m, "type": "Edm.String", "filterable": True}
-                        for m in (meta_keys or ["tag"])
-                    ],
-                },
+                *metadata,
                 {
                     "name": "vector",
                     "type": "Collection(Edm.Single)",
                     "searchable": True,
+                    "retrievable": False,  # results stay small without a select list
                     "dimensions": self.embedder.dimension,
                     "vectorSearchProfile": "default",
                 },
@@ -251,16 +258,22 @@ class AzureAISearchStore:
     async def upsert(self, chunks: list[dict], vectors: list[list[float]]) -> int:
         meta_keys = sorted({k for c in chunks for k in c.get("metadata", {})})
         async with make_http_client(headers=await self._headers(), timeout=120) as c:
-            r = await c.put(
-                f"{self.endpoint}/indexes/{self.index}?api-version={self.API}",
-                json=self._schema(meta_keys),
-            )
-            _check(r)
+            # Create once. An existing index keeps its schema (fields cannot be removed; a new
+            # schema means a new index name). 409: a parallel indexer activity created it first.
+            url = f"{self.endpoint}/indexes/{self.index}?api-version={self.API}"
+            if (await c.get(url)).status_code == 404:
+                r = await c.put(url, json=self._schema(meta_keys))
+                if r.status_code != 409:
+                    _check(r)
             docs = [
                 {
                     "@search.action": "mergeOrUpload",
-                    **ch,
-                    "metadata": {k: str(v) for k, v in ch.get("metadata", {}).items()},
+                    **{k: v for k, v in ch.items() if k != "metadata"},
+                    **(
+                        {"metadata": {k: str(x) for k, x in ch["metadata"].items()}}
+                        if ch.get("metadata")
+                        else {}
+                    ),
                     "vector": v,
                 }
                 for ch, v in zip(chunks, vectors)
@@ -277,7 +290,9 @@ class AzureAISearchStore:
 def _check(r) -> None:
     """raise_for_status, but keep the service's error message (Azure explains the 400 in the body)."""
     if r.is_error:
-        raise RuntimeError(f"{r.request.method} {r.request.url.path} -> {r.status_code}: {r.text[:500]}")
+        raise RuntimeError(
+            f"{r.request.method} {r.request.url.path} -> {r.status_code}: {r.text[:500]}"
+        )
 
 
 STORES = {"local": LocalHybridStore, "azure_ai_search": AzureAISearchStore}
