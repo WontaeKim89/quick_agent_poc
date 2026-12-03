@@ -172,13 +172,22 @@ jobs:
       # (AzureWebJobsStorage__*) and the host stops. ignore_changes cannot stop the provider, so remove
       # it after every apply.
       - name: Remove empty-key AzureWebJobsStorage from the indexer
-        if: env.ACTION == 'deploy'
+        if: always() && env.ACTION == 'deploy'
         run: |
-          FUNC=$(jq -r .function_app names.json)
+          # names.json is missing when apply failed early; find the app by tag instead
+          ID=$(az resource list -g "$RG" --resource-type Microsoft.Web/sites --query "[?tags.\"azstack-project\"=='wlagent'].id | [0]" -o tsv)
+          [ -n "$ID" ] || { echo "no indexer yet"; exit 0; }
+          FUNC=${ID##*/}
           if az functionapp config appsettings list -g "$RG" -n "$FUNC" --query "[?name=='AzureWebJobsStorage'].name" -o tsv | grep -q .; then
             az functionapp config appsettings delete -g "$RG" -n "$FUNC" --setting-names AzureWebJobsStorage -o none
-            echo "removed"
+            echo "removed AzureWebJobsStorage"
           fi
+          for i in $(seq 1 24); do
+            ST=$(az rest --method get --url "https://management.azure.com$ID/host/default/properties/status?api-version=2023-12-01" --query properties.state -o tsv 2>/dev/null || true)
+            [ "$ST" = Running ] && break; sleep 10
+          done
+          echo "indexer host: ${ST:-unknown}"
+          [ "$ST" = Running ]
 
       - name: Close tfstate firewall
         if: always()
