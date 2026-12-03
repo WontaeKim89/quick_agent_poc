@@ -7,7 +7,7 @@ resource "random_password" "pg" {
 }
 
 resource "azurerm_postgresql_flexible_server" "pg" {
-  name                = "psql-${local.p}-${local.e}-${local.sfx}"
+  name                = "psql-${local.p}-${var.pg_location}-${local.sfx}" # failed koreacentral attempt still reserves the old name
   resource_group_name = local.rg
   # koreacentral had no Burstable capacity on 2026-12-03 (SkuNotAvailable for B1ms/B2s in every zone),
   # so the server lives in pg_location and the VNet reaches it through a private endpoint.
