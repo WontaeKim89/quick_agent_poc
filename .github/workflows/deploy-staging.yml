@@ -213,6 +213,9 @@ jobs:
           az functionapp config access-restriction add -g "$RG" -n "$FUNC" --rule-name runner \
             --action Allow --ip-address "$IP/32" --priority 200 --scm-site true -o none
           trap 'az functionapp config access-restriction remove -g "$RG" -n "$FUNC" --rule-name runner --scm-site true -o none' EXIT
+          # azurerm writes AzureWebJobsStorage as a connection string with an empty AccountKey (shared key
+          # is off). It shadows the identity settings (AzureWebJobsStorage__*), so the host fails. Drop it.
+          az functionapp config appsettings delete -g "$RG" -n "$FUNC" --setting-names AzureWebJobsStorage -o none
           az functionapp deployment source config-zip -g "$RG" -n "$FUNC" --src indexer/indexer.zip -o none
 
       - name: Run ops job (migrate, Langfuse check, trace lookup)

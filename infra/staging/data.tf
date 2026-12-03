@@ -37,6 +37,8 @@ resource "azurerm_postgresql_flexible_server_database" "app" {
   server_id = azurerm_postgresql_flexible_server.pg.id
   charset   = "UTF8"
   collation = "en_US.utf8"
+  # one operation at a time on the server ("busy processing another operation")
+  depends_on = [azurerm_postgresql_flexible_server_configuration.ext]
 }
 
 locals {

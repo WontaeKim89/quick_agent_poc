@@ -220,4 +220,7 @@ resource "azurerm_private_endpoint" "pe" {
     name                 = "default"
     private_dns_zone_ids = [for z in each.value.zones : local.zone_id[z]]
   }
+
+  # Postgres rejects a PE connection while it applies a server parameter.
+  depends_on = [azurerm_postgresql_flexible_server_configuration.ext]
 }
