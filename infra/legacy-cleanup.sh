@@ -58,7 +58,9 @@ run az network vnet delete --ids "$VNET" -o none
 
 if [ -n "$UAMI" ]; then
   PID=$(az identity show --ids "$UAMI" --query principalId -o tsv)
-  for ra in $(az role assignment list --assignee "$PID" --all --query "[].id" -o tsv); do
+  # --assignee needs a Graph lookup the CI identity cannot do; filter by principalId instead.
+  RAS=$(az role assignment list --all --query "[?principalId=='$PID'].id" -o tsv)
+  for ra in $RAS; do
     echo "delete role assignment $ra"
     run az role assignment delete --ids "$ra" -o none
   done

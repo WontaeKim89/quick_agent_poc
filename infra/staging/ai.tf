@@ -1,13 +1,20 @@
 # Foundry (gpt-6-sol) and AI Search. Both public-off behind private endpoints, called with the
 # app identity (no keys).
 
+# GlobalStandard quota is per region; koreacentral is used up by other deployments in this
+# subscription, so the account can live elsewhere. The name carries the region because a deleted
+# account keeps its name (soft delete) and a move is delete + create.
+locals {
+  ai_name = var.ai_location == local.loc ? "aif-${local.p}-${local.e}-${local.sfx}" : "aif-${local.p}-${replace(var.ai_location, "-", "")}-${local.sfx}"
+}
+
 resource "azurerm_cognitive_account" "ai" {
-  name                          = "aif-${local.p}-${local.e}-${local.sfx}"
+  name                          = local.ai_name
   resource_group_name           = local.rg
-  location                      = local.loc
+  location                      = var.ai_location
   kind                          = "AIServices"
   sku_name                      = "S0"
-  custom_subdomain_name         = "aif-${local.p}-${local.e}-${local.sfx}"
+  custom_subdomain_name         = local.ai_name
   local_auth_enabled            = false
   public_network_access_enabled = false
   tags                          = local.tags

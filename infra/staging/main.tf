@@ -37,6 +37,12 @@ variable "location" {
   default = "koreacentral"
 }
 
+variable "ai_location" {
+  description = "Region of the Foundry account. Its private endpoint stays in the stack VNet (cross-region PE)."
+  type        = string
+  default     = "koreacentral"
+}
+
 variable "knowledge_store" {
   description = "ai_search (Azure AI Search Basic + PE) | pgvector (reuse the app Postgres, no Search)"
   type        = string

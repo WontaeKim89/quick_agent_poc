@@ -12,7 +12,7 @@
 #
 # Setup once: infra/bootstrap.sh init (secrets AZURE_CLIENT_ID/TENANT_ID/SUBSCRIPTION_ID,
 # ENTRA_CLIENT_SECRET; variables AZURE_RG, TFSTATE_ACCOUNT, ENTRA_CLIENT_ID, DEPLOY_ENABLED=true).
-# Optional: secret SLACK_WEBHOOK_URL, variables KNOWLEDGE_STORE, LANGFUSE_ADMIN_EMAIL.
+# Optional: secret SLACK_WEBHOOK_URL, variables KNOWLEDGE_STORE, AI_LOCATION, LANGFUSE_ADMIN_EMAIL.
 # No Claude actions / claude CLI here (owner rule).
 name: deploy-staging
 
@@ -49,6 +49,7 @@ env:
   TF_VAR_image_tag: ${{ github.sha }}
   TF_VAR_entra_client_id: ${{ vars.ENTRA_CLIENT_ID }}
   TF_VAR_knowledge_store: ${{ vars.KNOWLEDGE_STORE || 'ai_search' }}
+  TF_VAR_ai_location: ${{ vars.AI_LOCATION || 'koreacentral' }}
   TF_VAR_langfuse_admin_email: ${{ vars.LANGFUSE_ADMIN_EMAIL || 'admin@example.com' }}
   TFDIR: infra/staging
 
@@ -149,7 +150,8 @@ jobs:
           set +e
           terraform -chdir=$TFDIR apply -no-color -lock-timeout=5m tfplan > apply.log 2>&1; RC=$?
           set -e
-          grep -E "complete after|Error|error:|Apply complete" apply.log | grep -v "sensitive" || true
+          grep -E "complete after|Apply complete" apply.log || true
+          grep -E -A8 "^Error" apply.log | grep -vE "sensitive|^\s*(with |on |[0-9]+:)" || true
           [ $RC = 0 ] || exit $RC
           if [ "$ACTION" != destroy ]; then
             terraform -chdir=$TFDIR output -json names > names.json

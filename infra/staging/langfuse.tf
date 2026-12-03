@@ -51,7 +51,7 @@ resource "azurerm_linux_virtual_machine" "lf" {
   name                            = "vm-${local.p}-lf-${local.e}"
   resource_group_name             = local.rg
   location                        = local.loc
-  size                            = "Standard_B4ms"
+  size                            = "Standard_D4as_v5" # policy allows B2, D2/D4/D8, F2/F4/F8 only
   admin_username                  = "azadmin"
   admin_password                  = random_password.vm_admin.result
   disable_password_authentication = false
