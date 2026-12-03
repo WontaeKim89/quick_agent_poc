@@ -55,6 +55,11 @@ variable "pg_sku" {
   default     = "B_Standard_B1ms"
 }
 
+variable "pg_zone" {
+  type    = string
+  default = "1"
+}
+
 variable "knowledge_store" {
   description = "ai_search (Azure AI Search Basic + PE) | pgvector (reuse the app Postgres, no Search)"
   type        = string

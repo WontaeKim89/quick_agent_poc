@@ -25,6 +25,7 @@ resource "azurerm_postgresql_flexible_server" "pg" {
   location                      = local.loc
   version                       = "16"
   sku_name                      = var.pg_sku
+  zone                          = var.pg_zone # unset zone hit SkuNotAvailable in koreacentral (2026-12-03)
   storage_mb                    = 32768
   backup_retention_days         = 7
   administrator_login           = "azadmin"

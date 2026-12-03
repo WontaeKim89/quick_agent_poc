@@ -52,6 +52,7 @@ env:
   TF_VAR_ai_location: ${{ vars.AI_LOCATION || 'koreacentral' }}
   TF_VAR_chat_deployment: ${{ vars.CHAT_DEPLOYMENT || 'true' }}
   TF_VAR_pg_sku: ${{ vars.PG_SKU || 'B_Standard_B1ms' }}
+  TF_VAR_pg_zone: ${{ vars.PG_ZONE || '1' }}
   TF_VAR_langfuse_admin_email: ${{ vars.LANGFUSE_ADMIN_EMAIL || 'admin@example.com' }}
   TFDIR: infra/staging
 
