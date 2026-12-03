@@ -7,6 +7,7 @@ listed under `knowledge.sources` in agent.yaml; the agent and UI only ever see D
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import re
@@ -146,15 +147,20 @@ class AzureAISearchStore:
         self.index = re.sub(r"[^a-z0-9]+", "-", f"{index}-{embedder.model_id}".lower()).strip("-")
         self.semantic_config = semantic_config
         self._api_key = api_key
+        self._cred = None
+
+    def _token(self) -> str:
+        # sync credential (cached, refreshes itself): the aio variant needs aiohttp in every image
+        if self._cred is None:
+            from azure.identity import DefaultAzureCredential
+
+            self._cred = DefaultAzureCredential()
+        return self._cred.get_token("https://search.azure.com/.default").token
 
     async def _headers(self) -> dict:
         if self._api_key:
             return {"api-key": self._api_key}
-        from azure.identity.aio import DefaultAzureCredential
-
-        async with DefaultAzureCredential() as cred:
-            tok = await cred.get_token("https://search.azure.com/.default")
-        return {"Authorization": f"Bearer {tok.token}"}
+        return {"Authorization": f"Bearer {await asyncio.to_thread(self._token)}"}
 
     def _filter(self, filters: dict | None) -> str | None:
         parts = []
