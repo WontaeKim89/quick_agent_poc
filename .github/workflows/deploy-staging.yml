@@ -293,7 +293,8 @@ jobs:
             --action Allow --ip-address "$IP/32" --priority 200 -o none
           trap 'az functionapp config access-restriction remove -g "$RG" -n "$FUNC" --rule-name runner -o none' EXIT
           KEY=$(az functionapp keys list -g "$RG" -n "$FUNC" --query functionKeys.default -o tsv)
-          HOST=$(az functionapp show -g "$RG" -n "$FUNC" --query defaultHostName -o tsv)
+          # az functionapp show leaves defaultHostName empty for Flex Consumption apps
+          HOST=$(az resource show -g "$RG" -n "$FUNC" --resource-type Microsoft.Web/sites --query properties.defaultHostName -o tsv)
           echo "::add-mask::$KEY"
           # The access rule takes a while to apply (403 until then); the host may also be cold.
           for i in $(seq 1 20); do
