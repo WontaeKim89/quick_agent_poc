@@ -28,7 +28,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [deploy, index, eval, destroy]
+        options: [deploy, index, eval, destroy, langfuse-admin]
         default: deploy
 
 permissions:
@@ -370,3 +370,29 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: eval-results, path: eval.jsonl.enc, if-no-files-found: ignore, retention-days: 7 }
+
+  # Langfuse init user password for the owner: read from the proxy app's secret and handed out
+  # only encrypted (key: secret EVAL_KEY). Never printed.
+  langfuse-admin:
+    if: vars.DEPLOY_ENABLED == 'true' && inputs.action == 'langfuse-admin'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Encrypt Langfuse admin login
+        env:
+          EVAL_KEY: ${{ secrets.EVAL_KEY }}
+          EMAIL: ${{ vars.LANGFUSE_ADMIN_EMAIL || 'admin@example.com' }}
+        run: |
+          PW=$(az containerapp secret show -g "$RG" -n ca-wlagent-lf-stg --secret-name langfuse-admin-password --query value -o tsv)
+          echo "::add-mask::$PW"
+          [ -n "$PW" ] || { echo "secret not found"; exit 1; }
+          printf 'email=%s\npassword=%s\n' "$EMAIL" "$PW" | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:EVAL_KEY -out lf-admin.enc
+      - uses: actions/upload-artifact@v4
+        with: { name: langfuse-admin, path: lf-admin.enc, retention-days: 1 }
+
