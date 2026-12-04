@@ -109,7 +109,7 @@ function Debug() {
           const copy = [...rs]; copy[i] = { ...copy[i], events: [...copy[i].events, data.ev] }; return copy;
         });
         if (data.ev.e.type === "RUN_STARTED") { setSel(data.runId); setSpan(null); }
-        const end = data.ev.e.type === "RUN_FINISHED" || data.ev.e.type === "RUN_ERROR";
+        const end = ["RUN_FINISHED", "RUN_ERROR", "CLIENT_ERROR"].includes(data.ev.e.type);
         const tid = data.ev.e.metadata?.trace_id;
         if (end && followRef.current) {
           const known = runsRef.current.find((r) => r.runId === data.runId);

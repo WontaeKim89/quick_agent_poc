@@ -154,6 +154,7 @@ button { cursor: pointer; }
 .md code { font-family: var(--mono); font-size: 12px; background: var(--sunk); padding: 1px 5px; border-radius: 4px; }
 .cite { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin: 0 1px; padding: 0 4px; border-radius: 5px; border: 1px solid var(--accent-line); background: var(--accent-soft); color: var(--accent-text); font: 700 10.5px var(--font); vertical-align: 1px; }
 .cite:hover { background: var(--accent); color: var(--brand-ink); }
+.md > p:has(+ .caret) { display: inline; }
 .caret { display: inline-block; width: 7px; height: 15px; margin-left: 2px; background: var(--accent); vertical-align: -3px; border-radius: 1px; animation: blink 1s steps(2) infinite; }
 .answer footer { display: flex; align-items: center; gap: 2px; padding: 6px 12px; border-top: 1px solid var(--rule); }
 .answer footer .r { margin-left: auto; color: var(--dim); font-size: 12px; text-align: right; }

@@ -258,7 +258,7 @@ function RunCard({ run, view, info, brand, live, reconnecting, onFeedback, onRet
           <header><span className="mark" aria-hidden="true">{brand.slice(0, 1)}</span><b>{brand}</b><span className="r">{chip}</span></header>
           {!doneOk && <Progress steps={steps} />}
           <div className="md">
-            {run.text ? <Markdown text={run.text} onCite={setFocus} /> : <><span className="sk" style={{ width: "62%" }} /><span className="sk" style={{ width: "44%", marginTop: 10 }} /></>}
+            {run.text ? <Markdown text={run.text} onCite={setFocus} /> : live ? <><span className="sk" style={{ width: "62%" }} /><span className="sk" style={{ width: "44%", marginTop: 10 }} /></> : <p className="muted">답변을 받기 전에 멈췄어요.</p>}
             {live && run.text && <span className="caret" aria-hidden="true" />}
           </div>
           {doneOk && run.text && (
