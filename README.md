@@ -720,6 +720,8 @@ vnet-wlagent-stg 10.60.0.0/16
    ```
 4. 문서를 올리고 색인한다: `infra/upload-docs.sh <rg> <문서 폴더>` → `action=index`.
 5. 골든셋과 E2E: `action=eval`. 결과 전체는 암호화 아티팩트로 남는다(키는 GitHub secret `EVAL_KEY`).
+6. 화면 캡처: `action=capture`. 같은 앱 등록의 앱 토큰(Bearer)으로 Entra 를 통과하고, Langfuse 는 init 사용자로 로그인한 뒤 1440x900 라이트로 찍는다. PNG 는 암호화 아티팩트(보존 1일)로만 남고, 맥미니에서 `infra/fetch-capture.sh [run-id]` 가 `~/e2e-reports/quick_agent_poc/<시각>-staging-capture/` 로 받아 푼다.
+   찍을 화면은 `ui/e2e/capture.ts` 가 정한다(없으면 첫 화면·문서 질문 응답·Langfuse trace 3장). 계약은 `infra/capture.mjs` 머리 주석: `export default async function capture(ctx: BrowserContext, env: {BASE_URL, LANGFUSE_URL, LANGFUSE_PROJECT, OUT_DIR, TRACE_ID})`, 인증·Langfuse 로그인이 끝난 context 를 받고 `ctx.newPage()` 만 쓴다.
 
 인프라를 바꾸기 전에는 `AI_LOCATION=... CHAT_SKU=... infra/preflight.sh <rg>` 로 리전·SKU 가용성, 모델 쿼터, Policy 허용 SKU·리전, 예약된 이름을 먼저 본다(약 2분, 실패가 있으면 push 하지 않는다).
 
@@ -732,7 +734,7 @@ push → deploy job: legacy 정리(1회) → terraform plan(요약만 출력)
        → 인덱서 AzureWebJobsStorage 정리 + 호스트 Running 확인
        → web 0-트래픽 리비전 → /healthz → 100% 승격 → embed 교체 → 인덱서 코드 배포
        → ops job (마이그레이션, Langfuse 확인, trace_id 조회)
-workflow_dispatch: deploy | index | eval | destroy
+workflow_dispatch: deploy | index | eval | destroy | langfuse-admin | capture
 ```
 
 - 누가 배포할 수 있나: CI 신원의 federated credential 은 `environment:staging` 만 받고, environment `staging` 은 이 브랜치만 허용한다. 트리거는 push 와 workflow_dispatch 뿐이라(pull_request 없음) 포크나 다른 브랜치는 Azure 에 로그인할 수 없다. 사람 승인은 없고, 다른 프로젝트 리소스를 건드리는 plan 은 게이트가 막는다.

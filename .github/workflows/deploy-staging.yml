@@ -7,6 +7,7 @@
 #           -> apply -> web: 0-traffic revision -> /healthz -> 100% -> embed -> indexer code
 #           -> ops job (migrate, Langfuse check, trace lookup)
 #   workflow_dispatch action: deploy | index (one Durable run) | eval (golden set) | destroy
+#                     | langfuse-admin | capture (screenshots of the deployed UI, encrypted)
 #
 # Who can deploy: the CI identity's federated credential accepts only
 # `repo:<owner>/<repo>:environment:staging`, and environment `staging` only allows this branch.
@@ -28,7 +29,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [deploy, index, eval, destroy, langfuse-admin]
+        options: [deploy, index, eval, destroy, langfuse-admin, capture]
         default: deploy
 
 permissions:
@@ -407,3 +408,55 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: langfuse-admin, path: lf-admin.enc, retention-days: 1 }
 
+
+  # Screenshots of the deployed web + Langfuse with no human sign-in: an app-only token of the same
+  # app registration passes Easy Auth as Bearer, the Langfuse init user signs in to Langfuse itself.
+  # Screens: ui/e2e/capture.ts when present, else 3 defaults (infra/capture.mjs). The PNGs show
+  # indexed documents, so only an encrypted tarball is uploaded (key: secret EVAL_KEY).
+  # Fetch on the Mac: infra/fetch-capture.sh [run-id]
+  capture:
+    if: vars.DEPLOY_ENABLED == 'true' && inputs.action == 'capture'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install Playwright
+        run: |
+          npm i --no-save --no-package-lock --silent playwright@1.56.1 tsx@4.20.6
+          [ -f ui/e2e/capture.ts ] && npm ci --prefix ui --silent || true
+          npx playwright install --with-deps chromium > /dev/null
+      - name: Capture
+        env:
+          CLIENT_ID: ${{ vars.ENTRA_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.ENTRA_CLIENT_SECRET }}
+          TENANT: ${{ secrets.AZURE_TENANT_ID }}
+          LF_EMAIL: ${{ vars.LANGFUSE_ADMIN_EMAIL || 'admin@example.com' }}
+          EVAL_KEY: ${{ secrets.EVAL_KEY }}
+        run: |
+          fqdn() { az containerapp show -g "$RG" -n "$1" --query properties.configuration.ingress.fqdn -o tsv; }
+          export BASE_URL="https://$(fqdn ca-wlagent-web-stg)" LANGFUSE_URL="https://$(fqdn ca-wlagent-lf-stg)"
+          export AUTH_TOKEN=$(curl -s "https://login.microsoftonline.com/$TENANT/oauth2/v2.0/token" \
+            --data-urlencode grant_type=client_credentials --data-urlencode "client_id=$CLIENT_ID" \
+            --data-urlencode "client_secret=$CLIENT_SECRET" --data-urlencode "scope=api://$CLIENT_ID/.default" | jq -r '.access_token // empty')
+          echo "::add-mask::$AUTH_TOKEN"
+          [ -n "$AUTH_TOKEN" ] || { echo "no token"; exit 1; }
+          export LF_PASSWORD=$(az containerapp secret show -g "$RG" -n ca-wlagent-lf-stg --secret-name langfuse-admin-password --query value -o tsv)
+          echo "::add-mask::$LF_PASSWORD"
+          export OUT_DIR="$RUNNER_TEMP/shots"
+          RC=0; node --import tsx infra/capture.mjs || RC=$?
+          unset AUTH_TOKEN LF_PASSWORD
+          # names only in the public log; failed runs still upload what was taken
+          ls "$OUT_DIR" | tee -a "$GITHUB_STEP_SUMMARY"
+          tar -C "$OUT_DIR" -czf - . | openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:EVAL_KEY -out capture.tgz.enc
+          exit $RC
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: capture, path: capture.tgz.enc, if-no-files-found: ignore, retention-days: 1 }
