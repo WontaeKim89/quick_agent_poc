@@ -46,6 +46,9 @@ const ctx = await browser.newContext({
   extraHTTPHeaders: process.env.AUTH_TOKEN ? { Authorization: `Bearer ${process.env.AUTH_TOKEN}` } : {},
 });
 
+ctx.setDefaultNavigationTimeout(120_000); // web / lf scale from zero (min replicas 0)
+ctx.setDefaultTimeout(60_000);
+
 try {
   const page = await ctx.newPage();
 
@@ -60,8 +63,8 @@ try {
   }
 
   // Home, then one document question typed into the composer.
-  await page.goto(env.BASE_URL);
-  await page.locator("#q").waitFor();
+  await page.goto(env.BASE_URL, { waitUntil: "domcontentloaded" });
+  await page.locator("#q").waitFor({ timeout: 120_000 });
   await page.waitForLoadState("networkidle");
   if (!custom) await shot(page, "01-home");
   const q = process.env.CAPTURE_QUESTION || "약관에서 암 진단비 지급 사유를 찾아 줘";

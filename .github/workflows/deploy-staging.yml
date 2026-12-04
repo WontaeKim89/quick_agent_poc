@@ -457,6 +457,10 @@ jobs:
           [ -n "$AUTH_TOKEN" ] || { echo "no token"; exit 1; }
           export LF_PASSWORD=$(az containerapp secret show -g "$RG" -n ca-wlagent-lf-stg --secret-name langfuse-admin-password --query value -o tsv)
           echo "::add-mask::$LF_PASSWORD"
+          # wake both apps (min replicas 0); /healthz skips Easy Auth
+          for u in "$BASE_URL" "$LANGFUSE_URL"; do
+            for i in $(seq 1 20); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$u/healthz")" = 200 ] && break; sleep 6; done
+          done
           export OUT_DIR="$RUNNER_TEMP/shots"
           RC=0; node --import tsx infra/capture.mjs || RC=$?
           unset AUTH_TOKEN LF_PASSWORD
