@@ -52,18 +52,24 @@ async def langfuse() -> None:
         r = await c.get(f"{LF}/api/public/projects")
         r.raise_for_status()
         projects = r.json()["data"]
-        # Framing/cookie headers as Langfuse serves them (read-only; for embedding decisions)
+        # Framing headers as Langfuse serves them (names/values only, no cookies). /healthz is the
+        # one path the lf proxy (Easy Auth + Caddy) passes unauthenticated; the workflow fetches it
+        # through the proxy to see what the proxy adds or drops.
         keep = (
+            "cross-origin-opener-policy",
             "x-frame-options",
             "content-security-policy",
-            "set-cookie",
-            "location",
             "server",
             "via",
         )
-        for path in ["/", f"/project/{projects[0]['id']}/traces/x"]:
-            h = (await c.get(f"{LF}{path}", follow_redirects=False)).headers
-            log("langfuse.headers", path=path, **{k: h.get_list(k) for k in keep if k in h})
+        for path in ["/", "/project/wlagent-staging/traces/x", "/healthz"]:
+            r = await c.get(f"{LF}{path}", follow_redirects=False)
+            log(
+                "langfuse.headers",
+                path=path,
+                status=r.status_code,
+                **{k: r.headers.get_list(k) for k in keep if k in r.headers},
+            )
     log(
         "langfuse", ok=True, projects=[p["name"] for p in projects], ids=[p["id"] for p in projects]
     )

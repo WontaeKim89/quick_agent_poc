@@ -115,7 +115,8 @@ resource "azurerm_container_app" "svc" {
       memory  = each.value.memory
 
       dynamic "env" {
-        for_each = each.key == "web" ? local.app_env : {}
+        # LANGFUSE_UI_URL: web only (UI links to traces); the ops job talks to the VM directly
+        for_each = each.key == "web" ? merge(local.app_env, { LANGFUSE_UI_URL = local.langfuse_url }) : {}
         content {
           name  = env.key
           value = env.value

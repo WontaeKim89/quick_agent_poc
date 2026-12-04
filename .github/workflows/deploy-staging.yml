@@ -294,6 +294,17 @@ jobs:
           echo '```' >> "$GITHUB_STEP_SUMMARY"; echo "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
           [ "$ST" = Succeeded ]
 
+      # Same /healthz as the ops job's direct VM fetch, but through the lf proxy (Easy Auth + Caddy).
+      # Differences vs the ops "langfuse.headers" line = what the proxy adds or drops.
+      - name: Langfuse headers via proxy
+        if: env.ACTION == 'deploy'
+        run: |
+          for p in /healthz /; do
+            echo "lf proxy $p:"
+            curl -s -o /dev/null -D - "$(cat lf_url.txt)$p" | tr -d '\r' \
+              | grep -iE '^(HTTP/|(cross-origin-opener-policy|x-frame-options|content-security-policy|server|via):)' || true
+          done | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: URLs
         if: env.ACTION == 'deploy'
         run: |
