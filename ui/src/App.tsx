@@ -60,15 +60,22 @@ export default function App() {
 
   const busy = view.status === "running" || view.status === "reconnecting";
 
+  // The client picks the run id, so "stop" works even before RUN_STARTED arrives.
+  const current = useRef<{ id: string; stopRequested: boolean } | null>(null);
   const start = useCallback(async (args: Parameters<typeof runAgent>[0]) => {
     abort.current = new AbortController();
+    const runId = crypto.randomUUID();
+    current.current = { id: runId, stopRequested: false };
     const onEvent = (e: any) => {
-      if (e.type === "RUN_STARTED") runIdRef.current = e.runId;
+      if (e.type === "RUN_STARTED") {
+        runIdRef.current = e.runId;
+        if (current.current?.stopRequested) cancelRun(e.runId); // stop pressed before the run was registered
+      }
       bus?.publish(runIdRef.current, e);
       dispatch({ type: "event", e });
     };
     try {
-      await runAgent(args, onEvent, abort.current.signal, (s) => dispatch({ type: "status", s }));
+      await runAgent({ ...args, runId }, onEvent, abort.current.signal, (s) => dispatch({ type: "status", s }));
     } catch (err) {
       if (!abort.current.signal.aborted) {
         bus?.publish(runIdRef.current, { type: "CLIENT_ERROR", message: (err as Error).message });
@@ -87,7 +94,11 @@ export default function App() {
   };
   const lastQuestion = () => [...view.items].reverse().find((x) => x.kind === "user") as Extract<Item, { kind: "user" }> | undefined;
   const retry = () => { const u = lastQuestion(); if (u) send(u.text); };
-  const stop = () => { if (view.runId) cancelRun(view.runId); };
+  const stop = () => {
+    if (!current.current) return;
+    current.current.stopRequested = true;
+    cancelRun(current.current.id);
+  };
   const answer = (intr: Interrupt, payload: { action: string; args?: Record<string, unknown> }) => {
     dispatch({ type: "status", s: "running" });
     start({ threadId: thread, resume: [{ interrupt_id: intr.id, status: "resolved", payload }] });

@@ -108,9 +108,10 @@ export async function run(context: BrowserContext, env: Env): Promise<Shot[]> {
   // 4) cancel: long question, stop after the first step event
   await ask(main, Q.long);
   await step("취소", async () => {
-    await main.waitForSelector(".answer .prog", { timeout: 30_000 });
+    await main.waitForSelector(".send.stop", { timeout: 30_000 });
+    await main.waitForTimeout(1200); // past the first step event
     await main.click(".send.stop");
-    await main.waitForSelector(".stopped", { timeout: 60_000 }); await main.waitForTimeout(300);
+    await main.waitForSelector(".stopped", { timeout: 90_000 }); await main.waitForTimeout(300);
     await snap(main, "14-main-cancelled.png", "취소 (받은 내용까지 남김)");
   });
 

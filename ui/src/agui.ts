@@ -113,10 +113,10 @@ async function* sse(res: Response): AsyncGenerator<{ id?: number; data: string }
   }
 }
 
-export type RunArgs = { threadId: string; message?: { id: string; text: string }; resume?: { interrupt_id: string; status: "resolved" | "cancelled"; payload?: unknown }[] };
+export type RunArgs = { threadId: string; runId?: string; message?: { id: string; text: string }; resume?: { interrupt_id: string; status: "resolved" | "cancelled"; payload?: unknown }[] };
 
 export async function runAgent(args: RunArgs, onEvent: (e: Ev) => void, signal: AbortSignal, onStatus: (s: RunStatus) => void) {
-  const runId = crypto.randomUUID();
+  const runId = args.runId ?? crypto.randomUUID();
   const body = {
     threadId: args.threadId, runId, state: {}, tools: [], context: [], forwardedProps: { user: { id: "demo-user", roles: ["customer"] } },
     messages: args.message ? [{ id: args.message.id, role: "user", content: args.message.text }] : [],
