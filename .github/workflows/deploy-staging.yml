@@ -443,10 +443,17 @@ jobs:
         run: |
           fqdn() { az containerapp show -g "$RG" -n "$1" --query properties.configuration.ingress.fqdn -o tsv; }
           export BASE_URL="https://$(fqdn ca-wlagent-web-stg)" LANGFUSE_URL="https://$(fqdn ca-wlagent-lf-stg)"
-          export AUTH_TOKEN=$(curl -s "https://login.microsoftonline.com/$TENANT/oauth2/v2.0/token" \
-            --data-urlencode grant_type=client_credentials --data-urlencode "client_id=$CLIENT_ID" \
-            --data-urlencode "client_secret=$CLIENT_SECRET" --data-urlencode "scope=api://$CLIENT_ID/.default" | jq -r '.access_token // empty')
+          # app-only token of the auth app; api://<id> only works when the app has that identifier URI
+          for SCOPE in "api://$CLIENT_ID/.default" "$CLIENT_ID/.default"; do
+            R=$(curl -s "https://login.microsoftonline.com/$TENANT/oauth2/v2.0/token" \
+              --data-urlencode grant_type=client_credentials --data-urlencode "client_id=$CLIENT_ID" \
+              --data-urlencode "client_secret=$CLIENT_SECRET" --data-urlencode "scope=$SCOPE")
+            AUTH_TOKEN=$(echo "$R" | jq -r '.access_token // empty')
+            [ -n "$AUTH_TOKEN" ] && break
+            echo "token: $(echo "$R" | jq -r '.error_codes // [] | map(tostring) | join(",")')"  # codes only
+          done
           echo "::add-mask::$AUTH_TOKEN"
+          export AUTH_TOKEN
           [ -n "$AUTH_TOKEN" ] || { echo "no token"; exit 1; }
           export LF_PASSWORD=$(az containerapp secret show -g "$RG" -n ca-wlagent-lf-stg --secret-name langfuse-admin-password --query value -o tsv)
           echo "::add-mask::$LF_PASSWORD"
