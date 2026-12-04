@@ -79,9 +79,9 @@ export async function run(context: BrowserContext, env: Env): Promise<Shot[]> {
   // 1) document question: progress -> streaming -> answer with sources (+ debug running/done, Langfuse)
   await main.bringToFront();
   await ask(main, Q.doc);
-  await step("진행 단계", async () => { await main.waitForSelector(".answer .prog", { timeout: 30_000 }); await snap(main, "02-main-progress.png", "로딩·진행 단계 (질문 이해 → 문서 찾기)"); });
+  await step("진행 단계", async () => { await main.waitForSelector(".answer .prog", { timeout: 30_000 }); await main.waitForTimeout(450); await snap(main, "02-main-progress.png", "로딩·진행 단계 (질문 이해 → 문서 찾기)"); });
   if (dbg) await step("디버그 실행 중", async () => { await D().waitForSelector(".turns button", { timeout: 15_000 }); await snap(D(), "03-debug-running.png", "디버그 창 · 실행 중"); });
-  await step("스트리밍", async () => { await main.waitForSelector(".answer .caret", { timeout: 90_000 }); await main.waitForTimeout(700); await snap(main, "04-main-streaming.png", "답변 스트리밍 (커서·답변 쓰는 중)"); });
+  await step("스트리밍", async () => { await main.waitForSelector(".answer .caret", { timeout: 90_000, state: "attached" }); await snap(main, "04-main-streaming.png", "답변 스트리밍 (커서·답변 쓰는 중)"); });
   await idle(main);
   await main.waitForTimeout(500);
   await snap(main, "05-main-answer.png", "답변 완료 · 근거 문서 칩");
@@ -96,7 +96,7 @@ export async function run(context: BrowserContext, env: Env): Promise<Shot[]> {
   await idle(main); await main.waitForTimeout(500);
   await snap(main, "09-main-tool.png", "도구 질문 답변 · 확인한 정보");
   const t2 = await traceOf();
-  if (dbg) { await D().locator(".wf .wr", { hasText: "TOOL" }).first().click().catch(() => {}); await snap(D(), "10-debug-tool-io.png", "디버그 창 · tool 입력/결과"); }
+  if (dbg) { await D().locator(".wf .wr:has(.k.tool)").first().click().catch(() => {}); await snap(D(), "10-debug-tool-io.png", "디버그 창 · tool 입력/결과"); }
   if (lf) { const ok = await waitLangfuse(t2); await snap(L(), "11-langfuse-q2.png", `Langfuse 창 · 질문 2 로 이동 (${t2.slice(0, 12)}), 창 수 ${context.pages().length}`, ok ? undefined : "trace 주소로 바뀌지 않음(60초)"); }
 
   // 3) HITL: pending card, then approve

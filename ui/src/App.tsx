@@ -287,7 +287,7 @@ function RunCard({ run, view, info, brand, live, reconnecting, onFeedback, onRet
           <aside aria-label="근거와 확인한 정보">
             {run.sources.length > 0 && <>
               <h3><Icon name="doc" size={14} />근거 문서<span className="r">{run.sources.length}건</span></h3>
-              <div className="srcs">
+              <div className="srcs capped">
                 {run.sources.map((s) => (
                   <button key={s.id} className={`src ${focus === s.n ? "focus" : ""}`} onClick={() => setFocus(focus === s.n ? null : s.n)} aria-expanded={focus === s.n}>
                     <span className="sn">{s.n}</span><span className="st-txt"><b>{s.title}</b>{s.page != null && <small>p.{s.page}</small>}</span><Icon name="chevron" size={14} className="go" />

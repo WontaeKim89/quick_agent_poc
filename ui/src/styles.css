@@ -161,6 +161,7 @@ button { cursor: pointer; }
 .answer aside { border-left: 1px solid var(--rule); background: var(--surface-2); display: flex; flex-direction: column; min-width: 0; padding-bottom: 6px; }
 .answer aside h3 { margin: 0; display: flex; align-items: center; gap: 6px; padding: 12px 14px 8px; font-size: 12px; font-weight: 700; color: var(--muted); }
 .answer aside h3 .r { margin-left: auto; font-weight: 500; color: var(--dim); }
+.srcs.capped { max-height: 360px; overflow: auto; }
 .srcs { list-style: none; margin: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 12px 6px; }
 .src { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 8px; align-items: start; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); text-align: left; transition: border-color var(--t-fast) var(--ease); }
 .src:hover { border-color: var(--accent-line); }
