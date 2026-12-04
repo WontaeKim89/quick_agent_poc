@@ -188,6 +188,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async def boom():
             raise RuntimeError("intentional error for alert pipeline check")
 
+    # The debug window page exists in every build; it is reachable only where ui.debug_window is on.
+    if not s.ui.get("debug_window"):
+
+        @app.get("/debug", include_in_schema=False)
+        @app.get("/debug/{rest:path}", include_in_schema=False)
+        async def no_debug(rest: str = ""):
+            raise HTTPException(404)
+
     # Built chat UI (ui/dist) served from the same origin in containers: no CORS, one ingress.
     if (dist := ROOT / "ui" / "dist").is_dir():
         app.mount("/", StaticFiles(directory=dist, html=True), name="ui")

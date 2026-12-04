@@ -1,4 +1,4 @@
-// One inline SVG sprite: 24 grid, stroke 1.75, round caps. Use <Icon name="..."/>.
+// Icon set: 24 grid, stroke 1.75, round caps. Render <IconSprite/> once per page, then <Icon name="..."/>.
 const P: Record<string, string> = {
   send: "M5 12h13M13 6l6 6-6 6",
   stop: "M7 7h10v10H7z",
@@ -24,13 +24,28 @@ const P: Record<string, string> = {
   refresh: "M20 11a8 8 0 0 0-14.3-4.3L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4.3L20 15M20 20v-5h-5",
   panel: "M3 4h18v16H3zM15 4v16",
   edit: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+  bug: "M8 8a4 4 0 0 1 8 0v1H8zM7 9h10v5a5 5 0 0 1-10 0zM12 9v10M3 12h4M17 12h4M4 7l3 2M20 7l-3 2M4 18l3-2M20 18l-3-2",
+  wifioff: "M3 3l18 18M8.5 16.5a5 5 0 0 1 7 0M5 13a10 10 0 0 1 5.2-2.8M12 20h.01M16.5 10.6A10 10 0 0 1 19 13M2 8.8a15 15 0 0 1 4.3-2.8M10.7 5.1A15 15 0 0 1 22 8.8",
+  ext: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
+  radio: "M12 13a1 1 0 1 0 0-2 1 1 0 0 0 0 2zM8.5 15.5a5 5 0 0 1 0-7M15.5 8.5a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8M18.4 5.6a9 9 0 0 1 0 12.8",
+  win: "M3 5h18v14H3zM3 9h18",
+  cpu: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4",
 };
+
+// One hidden sprite per page; each icon is a <use> reference (light DOM, one place to change paths).
+export function IconSprite() {
+  return (
+    <svg width="0" height="0" style={{ position: "absolute" }} aria-hidden="true">
+      {Object.entries(P).map(([k, d]) => <symbol key={k} id={`i-${k}`} viewBox="0 0 24 24"><path d={d} /></symbol>)}
+    </svg>
+  );
+}
 
 export function Icon({ name, size = 18, className }: { name: keyof typeof P | string; size?: number; className?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75}
+    <svg width={size} height={size} fill="none" stroke="currentColor" strokeWidth={1.75}
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={className}>
-      <path d={P[name]} />
+      <use href={`#i-${name}`} />
     </svg>
   );
 }

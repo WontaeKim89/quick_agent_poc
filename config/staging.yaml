@@ -16,3 +16,8 @@ observability:
 api:
   auth: ${API_AUTH:-api_key}     # staging behind an IP allowlist may set API_AUTH=none (UI sends no key)
   api_keys: ["${API_KEY:-}"]
+
+ui:
+  debug_window: ${UI_DEBUG_WINDOW:-true}
+  langfuse_url: ${LANGFUSE_UI_URL:-}          # public Langfuse URL (the proxy app), not LANGFUSE_HOST
+  langfuse_project: ${LANGFUSE_PROJECT:-wlagent-staging}

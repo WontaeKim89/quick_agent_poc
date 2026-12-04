@@ -1,4 +1,4 @@
-// AG-UI client: POST RunAgentInput, read the SSE stream, fold events into view state.
+// AG-UI client: POST RunAgentInput, read the SSE stream, fold events into view state (one card per run).
 // Reconnect: on a dropped stream, GET /agent/runs/{id}/stream with Last-Event-ID.
 
 export type ToolCall = { id: string; name: string; args: string; result?: string; status: "running" | "done" | "error" };
@@ -6,104 +6,86 @@ export type Source = { id: string; n: number; title: string; page?: number; text
 export type PlanStep = { title: string; status: string; result?: string; agent?: string };
 export type Interrupt = { id: string; reason: string; message?: string; tool_call_id?: string; metadata?: { tool?: string; args?: Record<string, unknown> } };
 
+// One run = one card in the chat. Everything the user sees about that answer lives on it.
+export type Run = {
+  id: string;
+  text: string;
+  phase: "understand" | "lookup" | "write" | "done";
+  tools: string[];
+  sources: Source[];
+  plan: PlanStep[];
+  outcome?: "success" | "interrupt" | "cancelled" | "error";
+  traceId?: string;
+};
+
 export type Item =
   | { kind: "user"; id: string; text: string }
-  | { kind: "assistant"; id: string; text: string; streaming: boolean }
-  | { kind: "tool"; id: string }
-  | { kind: "approval"; id: string }
-  | { kind: "error"; id: string; text: string; traceId?: string }
-  | { kind: "notice"; id: string; text: string };
+  | { kind: "run"; id: string }
+  | { kind: "approval"; id: string; intr: Interrupt }
+  | { kind: "error"; id: string; text: string };
 
 export type RunStatus = "idle" | "running" | "interrupt" | "error" | "cancelled" | "reconnecting";
 
 export type View = {
   items: Item[];
+  runs: Record<string, Run>;
   tools: Record<string, ToolCall>;
-  steps: { name: string; status: "running" | "done"; at: number }[];
-  plan: PlanStep[];
-  sources: Source[];
   interrupts: Interrupt[];
-  subagents: { id: string; name: string; done: boolean }[];
   status: RunStatus;
   runId?: string;
-  traceId?: string;
-  usage?: { inputTokens?: number; outputTokens?: number; model?: string };
-  firstTokenMs?: number;
-  startedAt?: number;
 };
 
-export const emptyView: View = { items: [], tools: {}, steps: [], plan: [], sources: [], interrupts: [], subagents: [], status: "idle" };
-
-// Graph plumbing nodes are not interesting to a user; everything else shows as a step.
-const HIDDEN_STEPS = new Set(["core", "guard_in", "guard_out"]);
-const STEP_LABEL: Record<string, string> = {
-  agent: "답변 구성", tools: "도구 실행", approve: "승인 확인", planner: "계획 수립", executor: "계획 실행",
-  synthesize: "최종 정리", route: "업무 분류", supervisor: "담당 배정", worker: "담당 에이전트 작업",
-  attempt: "초안 작성", critic: "답변 검토", call_steps: "고정 절차 실행", answer: "답변 작성",
-};
-export const stepLabel = (n: string) => STEP_LABEL[n] ?? n;
+export const emptyView: View = { items: [], runs: {}, tools: {}, interrupts: [], status: "idle" };
 
 type Ev = Record<string, any> & { type: string };
 
+const patch = (v: View, f: (r: Run) => Partial<Run>): View => {
+  const r = v.runId ? v.runs[v.runId] : undefined;
+  return r ? { ...v, runs: { ...v.runs, [r.id]: { ...r, ...f(r) } } } : v;
+};
+
 export function reduce(v: View, e: Ev): View {
   switch (e.type) {
-    case "RUN_STARTED":
-      return { ...v, status: "running", runId: e.runId, traceId: e.metadata?.trace_id ?? v.traceId, steps: [], subagents: [], interrupts: [], startedAt: performance.now(), firstTokenMs: undefined };
-    case "STEP_STARTED":
-      if (HIDDEN_STEPS.has(e.stepName)) return v;
-      return { ...v, steps: [...v.steps, { name: e.stepName, status: "running", at: performance.now() }] };
-    case "STEP_FINISHED": {
-      const steps = [...v.steps];
-      for (let i = steps.length - 1; i >= 0; i--) if (steps[i].name === e.stepName && steps[i].status === "running") { steps[i] = { ...steps[i], status: "done" }; break; }
-      return { ...v, steps };
+    case "RUN_STARTED": {
+      const run: Run = { id: e.runId, text: "", phase: "understand", tools: [], sources: [], plan: [], traceId: e.metadata?.trace_id };
+      return { ...v, status: "running", runId: e.runId, interrupts: [], runs: { ...v.runs, [e.runId]: run }, items: [...v.items, { kind: "run", id: e.runId }] };
     }
-    case "TEXT_MESSAGE_START":
-      if (v.items.some((i) => i.id === e.messageId)) return v;
-      return { ...v, items: [...v.items, { kind: "assistant", id: e.messageId, text: "", streaming: true }] };
     case "TEXT_MESSAGE_CONTENT":
-      return {
-        ...v,
-        firstTokenMs: v.firstTokenMs ?? (v.startedAt ? Math.round(performance.now() - v.startedAt) : undefined),
-        items: v.items.map((i) => (i.id === e.messageId && i.kind === "assistant" ? { ...i, text: i.text + e.delta } : i)),
-      };
-    case "TEXT_MESSAGE_END":
-      return { ...v, items: v.items.map((i) => (i.id === e.messageId && i.kind === "assistant" ? { ...i, streaming: false } : i)) };
+      return patch(v, (r) => ({ text: r.text + e.delta, phase: "write" }));
+    case "TEXT_MESSAGE_START":
+      // a second answer message in the same run starts a new paragraph
+      return patch(v, (r) => (r.text ? { text: r.text + "\n\n" } : {}));
     case "MESSAGES_SNAPSHOT": {
-      // Server rewrote text after streaming (PII restored / output guardrail): replace bubbles.
-      const byId = new Map<string, string>(e.messages.map((m: any) => [m.id, m.content]));
-      return { ...v, items: v.items.map((i) => (i.kind === "assistant" && byId.has(i.id) ? { ...i, text: byId.get(i.id)! } : i)) };
+      // Server rewrote text after streaming (PII restored / output guardrail): take the final text.
+      const last = [...(e.messages ?? [])].reverse().find((m: any) => m.role === "assistant" && m.content);
+      return last ? patch(v, () => ({ text: last.content })) : v;
     }
     case "TOOL_CALL_START":
-      return {
-        ...v,
-        tools: { ...v.tools, [e.toolCallId]: { id: e.toolCallId, name: e.toolCallName, args: "", status: "running" } },
-        items: v.items.some((i) => i.id === e.toolCallId) ? v.items : [...v.items, { kind: "tool", id: e.toolCallId }],
-      };
-    case "TOOL_CALL_ARGS":
-      return { ...v, tools: { ...v.tools, [e.toolCallId]: { ...v.tools[e.toolCallId], args: v.tools[e.toolCallId].args + e.delta } } };
+      return patch({ ...v, tools: { ...v.tools, [e.toolCallId]: { id: e.toolCallId, name: e.toolCallName, args: "", status: "running" } } },
+        (r) => ({ tools: [...r.tools, e.toolCallId], phase: "lookup" }));
+    case "TOOL_CALL_ARGS": {
+      const t = v.tools[e.toolCallId];
+      return t ? { ...v, tools: { ...v.tools, [t.id]: { ...t, args: t.args + e.delta } } } : v;
+    }
     case "TOOL_CALL_RESULT": {
       const t = v.tools[e.toolCallId];
       if (!t) return v;
       const failed = /^(도구 실행 실패|없는 도구|사용자가 실행을 거절)/.test(e.content);
-      return { ...v, tools: { ...v.tools, [e.toolCallId]: { ...t, result: e.content, status: failed ? "error" : "done" } } };
+      return { ...v, tools: { ...v.tools, [t.id]: { ...t, result: e.content, status: failed ? "error" : "done" } } };
     }
     case "STATE_SNAPSHOT":
-      return { ...v, plan: e.snapshot.plan ?? v.plan, sources: e.snapshot.sources ?? v.sources };
-    case "SUBAGENT_STARTED":
-      return { ...v, subagents: [...v.subagents, { id: e.subagentRunId, name: e.name, done: false }] };
-    case "SUBAGENT_FINISHED":
-      return { ...v, subagents: v.subagents.map((s) => (s.id === e.subagentRunId ? { ...s, done: true } : s)) };
+      return patch(v, (r) => ({ plan: e.snapshot.plan ?? r.plan, sources: e.snapshot.sources ?? r.sources }));
     case "RUN_FINISHED": {
       const o = e.outcome?.type ?? "success";
       if (o === "interrupt") {
         const ints: Interrupt[] = e.outcome.interrupts;
-        return { ...v, status: "interrupt", interrupts: ints, items: [...v.items, ...ints.map((i) => ({ kind: "approval" as const, id: i.id }))] };
+        return { ...patch(v, () => ({ outcome: "interrupt", phase: "done" })), status: "interrupt", interrupts: ints, items: [...v.items, ...ints.map((i) => ({ kind: "approval" as const, id: i.id, intr: i }))] };
       }
-      if (o === "cancelled") return { ...v, status: "cancelled", items: [...v.items, { kind: "notice", id: crypto.randomUUID(), text: "응답을 중지했어요." }] };
-      return { ...v, status: "idle", usage: e.usage?.[0] };
+      if (o === "cancelled") return { ...patch(v, () => ({ outcome: "cancelled" })), status: "cancelled" };
+      return { ...patch(v, () => ({ outcome: "success", phase: "done" })), status: "idle" };
     }
     case "RUN_ERROR":
-      return { ...v, status: "error", items: [...v.items, { kind: "error", id: crypto.randomUUID(), text: e.message, traceId: e.metadata?.trace_id ?? v.traceId }] };
+      return { ...patch(v, () => ({ outcome: "error" })), status: "error", items: [...v.items, { kind: "error", id: crypto.randomUUID(), text: e.message }] };
     default:
       return v;
   }

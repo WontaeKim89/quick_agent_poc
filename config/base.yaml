@@ -82,3 +82,10 @@ observability:
 api:
   auth: none
   cors_origins: ["*"]
+
+ui:
+  # Developer debug window (/debug/, Ctrl/Cmd+Shift+D). Off by default so a copied domain
+  # project shows end-user screens only; turn on per environment (config/staging.yaml).
+  debug_window: ${UI_DEBUG_WINDOW:-false}
+  langfuse_url: ${LANGFUSE_UI_URL:-}       # Langfuse web UI base URL, for "Langfuse 따라가기" in the debug window
+  langfuse_project: ${LANGFUSE_PROJECT:-}

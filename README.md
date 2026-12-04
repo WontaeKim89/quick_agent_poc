@@ -24,6 +24,7 @@ APP_ENV=dev AGENT=domains/insurance-example uv run uvicorn wl.api:app --port 800
 
 # 4) 채팅 UI
 cd ui && npm install && npm run dev     # http://localhost:5173 (AGENT_API=http://127.0.0.1:8000 로 프록시)
+# 디버그 창까지 보려면 API 를 UI_DEBUG_WINDOW=true 로 띄우고 채팅 화면에서 Ctrl/⌘+Shift+D
 
 # 다른 도메인으로 바꾸기: AGENT 만 바꾼다 (bank-faq 는 예제 MCP 서버를 먼저 띄운다)
 uv run python domains/bank-faq/mcp_server.py &
@@ -437,7 +438,14 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 |---|---|---|---|
 | 테마 토큰 (기본) | 고객사 CI 에 맞춰야 할 때 | 로고 · 색 · 서체 · 인사말을 설정 파일로 | 구현 · ui/ + agent.yaml ui.theme |
 | 이벤트 렌더러 | 항상 쓴다. AG-UI 이벤트를 그대로 그린다 | 토큰, 단계 표시, tool 진행, 승인 카드 | 구현 · ui/ |
-| 근거 패널 · 피드백 | 답의 출처를 보여 주고 평가를 받을 때 | 출처 목록, 좋는다 · 싫는다 → 평가 데이터 | 구현 · ui/ + /agent/feedback |
+| 근거 패널 · 피드백 | 답의 출처를 보여 주고 평가를 받을 때 | 답변 카드 안의 근거 문서 · 확인한 정보, 좋다 · 싫다 → 평가 데이터 | 구현 · ui/ + /agent/feedback |
+| 디버그 창 | 개발 · staging 에서 질문별 실행을 볼 때. 최종 사용자 화면에는 안 나온다 | `/debug/` 별도 창(Ctrl/⌘+Shift+D 또는 숨김 버튼), 메인 창 이벤트를 BroadcastChannel 로 실시간 수신, 질문별 타임라인 · tool 입력/결과 · 첫 토큰 · 토큰 · trace_id · 오류 상세, 「Langfuse 따라가기」(이름 있는 창 하나를 질문마다 그 trace 로 이동) | 구현 · ui/src/debug.tsx + `ui.debug_window` |
+
+- 메인 화면은 최종 사용자용만 그린다. 진행 단계(질문 이해 → 문서 찾기 → 답변 작성), 근거 문서, 승인 카드, 오류 · 취소 · 재연결 안내까지. trace_id · tool 원문 · ms · 토큰은 디버그 창에만 있다.
+- 처음엔 OS 설정과 상관없이 라이트로 연다. 다크를 고르면 그 선택만 브라우저에 기억한다.
+- 설정: `ui.debug_window`(코어 기본 `false`, `config/staging.yaml` 은 `true`), `ui.langfuse_url` · `ui.langfuse_project`(비면 따라가기 토글만 숨김). 꺼진 환경은 단축키 · 버튼이 없고 `/debug/` 도 404 다. 사용자 말로 보일 tool · 승인 항목 이름은 도메인 `ui.tool_labels` · `ui.field_labels` 에 적는다.
+- 디버그 창은 같은 브라우저 · 같은 주소의 메인 창이 받은 이벤트만 본다(서버 추가 없음). 메인 창이 최근 질문 20개의 이벤트를 메모리에 들고 있다가, 디버그 창을 늦게 열면 지난 기록을 한 번에 넘긴다. 메인 창을 새로고침하면 기록은 새로 시작하고 전체 이력은 Langfuse 에 있다.
+- Langfuse 창은 토글을 켜는 클릭에서 먼저 열어 둔다(팝업 차단 회피). 그 뒤엔 그 창의 주소만 바꾼다. iframe 은 Langfuse 로그인 쿠키 때문에 쓰지 않는다.
 
 
 ### 신뢰 · 안전
@@ -664,7 +672,7 @@ transfer = with_meta(transfer, risk="high", roles=["customer"], timeout=10)
 | Streaming | 구현 | AG-UI · SSE · 취소 · 재연결 · heartbeat |
 | API 서버 · 인증 | 부분 | API 키 인증. Entra ID JWT 는 추가 방법만 |
 | 사람 승인 (HITL) | 구현 | 위험 tool 승인 · 수정 · 거절 |
-| 채팅 UI | 구현 | AG-UI 렌더러(토큰·단계·tool·계획·출처·서브에이전트·승인 카드), 테마 토큰, 라이트·다크·모바일, 재연결 |
+| 채팅 UI | 구현 | AG-UI 렌더러(토큰·단계·출처·확인한 정보·계획·승인 카드), 테마 토큰, 라이트 기본·다크·모바일, 재연결, 숨김 디버그 창 + Langfuse 따라가기 |
 | 가드레일 | 구현 | 인젝션 정규식 · Decision 주제 라벨 · 금지 표현 |
 | 개인정보 마스킹 | 구현 | 정규식 + Luhn, 되돌릴 수 있는 치환 · redact |
 | 권한 · 감사 로그 | 부분 | 역할별 tool · 감사 로그 이벤트. 문서 ACL 필터는 추가 방법만 |

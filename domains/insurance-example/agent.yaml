@@ -47,3 +47,6 @@ ui:
     - 가입 가능한 나이와 보험기간을 알려줘
     - 1990년 5월 3일생 보험나이 계산해줘
     - 계약번호 P-1001 해지해줘
+  # user-facing names for tools and approval fields (debug window shows the raw names)
+  tool_labels: {search_documents: 약관 검색, lookup_contract: 계약 조회, insurance_age: 보험나이 계산, cancel_contract: 해지 접수}
+  field_labels: {contract_no: 계약번호, reason: 해지 사유, birth_date: 생년월일}

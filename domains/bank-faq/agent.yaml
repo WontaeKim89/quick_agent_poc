@@ -28,3 +28,4 @@ ui:
     - 12개월 정기예금 금리 알려줘
     - 오늘 달러 환율은?
     - 강남 영업점 몇 시까지 해?
+  tool_labels: {deposit_rate: 금리 조회, fx_rate: 환율 조회, branch_hours: 영업점 시간 조회}
