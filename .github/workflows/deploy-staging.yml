@@ -416,7 +416,7 @@ jobs:
   # Fetch on the Mac: infra/fetch-capture.sh [run-id]
   capture:
     if: vars.DEPLOY_ENABLED == 'true' && inputs.action == 'capture'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.56 has no system deps for ubuntu-latest (26.04)
     environment: staging
     timeout-minutes: 20
     steps:
