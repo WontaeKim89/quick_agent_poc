@@ -10,21 +10,73 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
+import importlib
 import json
+import re
 from pathlib import Path
 
 SEPARATORS = ["\n\n", "\n", ". ", " ", ""]
 
 
-def parse(path: str) -> dict:
+class TitleExtractor:
+    """Picks a document's display title (shown as the citation name). Swap via
+    `knowledge.title_extractor` in agent.yaml: an alias, or {class: pkg.mod.Cls, args: {...}}."""
+
+    def extract(self, path: Path, pages: list[dict], meta: dict) -> str:
+        return path.stem
+
+
+class FirstLineTitle(TitleExtractor):
+    """First meaningful line of page 1; falls back to the file stem.
+
+    PDF metadata titles are ignored: authoring tools often leave a template's title behind,
+    which would show a confidently wrong name instead of an obviously raw file name.
+    """
+
+    # Page numbers ("- 1 -", "12"), punctuation-only, or bracket-only labels ("(Annex 1)").
+    NOISE = re.compile(r"^[\W\d_]*$|^[(\[<].*[)\]>]$")
+
+    def __init__(self, min_len: int = 6, max_len: int = 120):
+        self.min_len, self.max_len = min_len, max_len
+
+    def extract(self, path: Path, pages: list[dict], meta: dict) -> str:
+        buf = ""
+        for ln in (pages[0]["text"] if pages else "").splitlines():
+            ln = " ".join(ln.split())
+            if not ln or self.NOISE.match(ln):
+                continue
+            buf = f"{buf} {ln}".strip()  # a too-short line joins the next one
+            if len(buf) >= self.min_len:
+                return buf[: self.max_len]
+        return buf[: self.max_len] or path.stem
+
+
+TITLE_EXTRACTORS = {"first_line": FirstLineTitle, "stem": TitleExtractor}
+
+
+def title_extractor(cfg: str | dict | None = None) -> TitleExtractor:
+    """None/alias -> built-in; dotted path or {class, args} -> imported class."""
+    cfg = cfg or "first_line"
+    if isinstance(cfg, str):
+        cfg = {"class": cfg}
+    name, args = cfg["class"], cfg.get("args") or {}
+    if name in TITLE_EXTRACTORS:
+        return TITLE_EXTRACTORS[name](**args)
+    mod, _, cls = name.rpartition(".")
+    return getattr(importlib.import_module(mod), cls)(**args)
+
+
+def parse(path: str, titles: TitleExtractor | None = None) -> dict:
     """PDF -> pages. Scanned/table-heavy docs: swap for Document Intelligence prebuilt-layout."""
     import pymupdf
 
     p = Path(path)
     with pymupdf.open(p) as doc:
         pages = [{"page": i + 1, "text": pg.get_text("text")} for i, pg in enumerate(doc)]
+        meta = dict(doc.metadata or {})
     doc_id = hashlib.sha1(p.name.encode()).hexdigest()[:12]
-    return {"doc_id": doc_id, "title": p.stem, "uri": p.name, "pages": pages}
+    title = (titles or FirstLineTitle()).extract(p, pages, meta)
+    return {"doc_id": doc_id, "title": title, "uri": p.name, "pages": pages}
 
 
 def _split(text: str, size: int, seps: list[str]) -> list[str]:
@@ -92,10 +144,11 @@ async def ingest_folder(
     embedder = build_embedder(settings.embedding)
     kcfg = next(k for k in settings.knowledge["sources"] if not source or k["name"] == source)
     store = build_store(kcfg, embedder)
+    titles = title_extractor(settings.knowledge.get("title_extractor"))
     files = sorted(Path(folder).glob("*.pdf"))[: limit or None]
     total = 0
     for f in files:
-        parsed = parse(str(f))
+        parsed = parse(str(f), titles)
         chunks = chunk(
             parsed, kcfg.get("chunk_size", 800), kcfg.get("chunk_overlap", 100), metadata
         )

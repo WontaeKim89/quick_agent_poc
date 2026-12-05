@@ -178,12 +178,12 @@ def list_activity(inp: dict) -> list[str]:
 
 @app.activity_trigger(input_name="inp")
 def parse_activity(inp: dict) -> dict:
-    from wl.knowledge.ingest import parse
+    from wl.knowledge.ingest import parse, title_extractor
 
     with continue_trace(inp.get("carrier", {})), tempfile.TemporaryDirectory() as tmp:
         local = Path(tmp) / Path(inp["blob"]).name
         local.write_bytes(_container("DOCS_CONTAINER").download_blob(inp["blob"]).readall())
-        parsed = parse(str(local))
+        parsed = parse(str(local), title_extractor(_settings().knowledge.get("title_extractor")))
         parsed["uri"] = inp["blob"]
         return {"parsed": _put(f"{inp['work']}/parse.json", parsed)}
 
