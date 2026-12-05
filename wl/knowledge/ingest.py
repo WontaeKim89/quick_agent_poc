@@ -75,7 +75,16 @@ def parse(path: str, titles: TitleExtractor | None = None) -> dict:
         pages = [{"page": i + 1, "text": pg.get_text("text")} for i, pg in enumerate(doc)]
         meta = dict(doc.metadata or {})
     doc_id = hashlib.sha1(p.name.encode()).hexdigest()[:12]
-    title = (titles or FirstLineTitle()).extract(p, pages, meta)
+    titles = titles or FirstLineTitle()
+    try:
+        title = titles.extract(p, pages, meta)
+    except Exception as e:  # noqa: BLE001 - a custom extractor must never fail ingestion
+        from wl.obs.log import get_logger
+
+        get_logger(__name__).warning(
+            "ingest.title_failed", path=p.name, extractor=type(titles).__name__, error=repr(e)
+        )
+        title = p.stem
     return {"doc_id": doc_id, "title": title, "uri": p.name, "pages": pages}
 
 
