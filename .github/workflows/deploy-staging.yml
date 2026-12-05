@@ -8,6 +8,7 @@
 #           -> ops job (migrate, Langfuse check, trace lookup)
 #   workflow_dispatch action: deploy | index (one Durable run) | eval (golden set) | destroy
 #                     | langfuse-admin | capture (screenshots of the deployed UI, encrypted)
+#                     | retitle (dry run) | retitle-apply: citation titles only, {id, title} merge
 #
 # Who can deploy: the CI identity's federated credential accepts only
 # `repo:<owner>/<repo>:environment:staging`, and environment `staging` only allows this branch.
@@ -29,7 +30,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [deploy, index, eval, destroy, langfuse-admin, capture]
+        options: [deploy, index, eval, retitle, retitle-apply, destroy, langfuse-admin, capture]
         default: deploy
 
 permissions:
@@ -259,6 +260,9 @@ jobs:
           if [ "$ACTION" = eval ]; then
             TASK="eval"  # golden sets against whatever image is deployed
             az containerapp job update -g "$RG" -n "$JOB" --args eval domains/insurance-example domains/bank-faq e2e -o none
+          elif [ "${ACTION#retitle}" != "$ACTION" ]; then
+            TASK="$ACTION"  # title-only merge into AI Search, against the deployed image
+            az containerapp job update -g "$RG" -n "$JOB" --args "$ACTION" -o none
           else
             TASK="all"
             # Without the model deployment the trace check (one agent turn) cannot run.
@@ -289,7 +293,7 @@ jobs:
                   d = json.loads(line.split("\t")[0])
               except ValueError:
                   continue
-              for k in ("answer", "sources"):
+              for k in ("answer", "sources", "titles"):
                   d.pop(k, None)
               print(json.dumps(d, ensure_ascii=False))')
           echo '```' >> "$GITHUB_STEP_SUMMARY"; echo "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
@@ -358,7 +362,7 @@ jobs:
           [ "$S" = Completed ] && [ "$(echo "$R" | jq '.output.failed | length')" = 0 ]
 
   eval:
-    if: vars.DEPLOY_ENABLED == 'true' && inputs.action == 'eval'
+    if: vars.DEPLOY_ENABLED == 'true' && contains(fromJSON('["eval", "retitle", "retitle-apply"]'), inputs.action)
     runs-on: ubuntu-latest
     environment: staging
     timeout-minutes: 60

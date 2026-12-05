@@ -8,6 +8,8 @@ Storage or Langfuse (all private) runs here.
     python ops.py langfuse         Langfuse health + project keys valid
     python ops.py trace            one agent turn, then find its trace_id in Langfuse
     python ops.py eval [domains/x ...]  golden set per domain, one JSON line per case (TTFT, latency, tokens)
+    python ops.py retitle          dry run: recompute citation titles, log counts + samples
+    python ops.py retitle-apply    same, then merge only {id, title} into AI Search (vectors untouched)
 
 Env: the app env + LANGFUSE_HOST/PUBLIC_KEY/SECRET_KEY.
 The indexer run is triggered by the workflow itself (function inbound allows the runner IP briefly).
@@ -304,7 +306,89 @@ async def eval_(domain: str = "") -> None:
     )
 
 
-TASKS = {"migrate": migrate, "langfuse": langfuse, "trace": trace, "e2e": e2e}
+async def retitle(apply: bool = False) -> None:
+    """Recompute each document's title from its first page-1 chunk with the configured
+    TitleExtractor and merge only {id, title} (vectors keep the old title until a full re-index)."""
+    from pathlib import Path
+
+    from wl.config import load_config
+    from wl.embedding import build_embedder
+    from wl.knowledge.ingest import title_extractor
+    from wl.knowledge.stores import AzureAISearchStore, _check, build_store
+
+    s = load_config()
+    titles = title_extractor(s.knowledge.get("title_extractor"))
+    for src in s.knowledge.get("sources", []):
+        store = build_store(dict(src), build_embedder(s.embedding))
+        if not isinstance(store, AzureAISearchStore):
+            continue
+        base = f"{store.endpoint}/indexes/{store.index}/docs"
+        async with make_http_client(headers=await store._headers(), timeout=60) as c:
+            rows, skip = [], 0
+            while True:
+                r = await c.post(
+                    f"{base}/search?api-version={store.API}",
+                    json={
+                        "search": "*",
+                        "select": "id,title,uri,page,text",
+                        "top": 1000,
+                        "skip": skip,
+                    },
+                )
+                _check(r)
+                page = r.json()["value"]
+                rows += page
+                skip += len(page)
+                if len(page) < 1000:
+                    break
+            docs: dict[str, list[dict]] = {}
+            for d in rows:  # chunk id = <doc_id>-<page>-<j>
+                docs.setdefault(d["id"].rsplit("-", 2)[0], []).append(d)
+            merges, samples = [], []
+            for chunks in docs.values():
+                first = min(
+                    chunks, key=lambda d: (d.get("page") or 0, int(d["id"].rsplit("-", 1)[1]))
+                )
+                text = first["text"] if first.get("page") == 1 else ""
+                new = titles.extract(Path(first.get("uri") or ""), [{"page": 1, "text": text}], {})
+                old = first.get("title", "")
+                if new and new != old:
+                    merges += [
+                        {"@search.action": "merge", "id": d["id"], "title": new} for d in chunks
+                    ]
+                    samples.append({"old": old, "new": new})
+            log(
+                "retitle",
+                source=src["name"],
+                apply=apply,
+                chunks=len(rows),
+                docs=len(docs),
+                docs_changed=len(samples),
+                chunks_changed=len(merges),
+                titles=samples,  # quotes document names: kept off the public log by the workflow
+            )
+            if not apply:
+                continue
+            failed = 0
+            for i in range(0, len(merges), 500):
+                r = await c.post(
+                    f"{base}/index?api-version={store.API}", json={"value": merges[i : i + 500]}
+                )
+                _check(r)
+                failed += sum(not v.get("status") for v in r.json()["value"])
+            log("retitle.applied", source=src["name"], merged=len(merges) - failed, failed=failed)
+            if failed:
+                raise SystemExit(f"retitle: {failed} merges failed")
+
+
+TASKS = {
+    "migrate": migrate,
+    "langfuse": langfuse,
+    "trace": trace,
+    "e2e": e2e,
+    "retitle": retitle,
+    "retitle-apply": lambda: retitle(apply=True),
+}
 
 if __name__ == "__main__":
     # tasks in order; "eval" takes the domains that follow it: eval domains/a domains/b e2e
